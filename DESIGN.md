@@ -1,0 +1,141 @@
+# spec-build-lab — Design
+
+> **En resumen:** spec-build-lab es un harness que se instala en cada proyecto. Hace que Claude Code y Codex trabajen con OpenSpec mediante un ciclo de cambios corto: explorar y planificar, implementar por checkpoints, revisar y archivar. El humano lee poco, pero lo importante: los escenarios, que se convierten en tests. Las reglas duras son pocas y las hace cumplir el código, no los prompts. Los agentes no escriben en git, no migran bases reales, no instalan dependencias y no tocan producción.
+
+Este documento reemplaza a `HARNESS-BRIEF.md`. Cada pieza es una hipótesis: se revisa y se poda después de los primeros cambios reales.
+
+## 1. Principios
+
+1. **La ceremonia escala con el tamaño del cambio.** Un cambio chico sin cambio de comportamiento no pasa por todo el ciclo.
+2. **El humano lee poco, pero lo que más impacta.** Los escenarios son los criterios de aceptación y cada uno termina en al menos un test.
+3. **Explorar y escribir son pasos separados.** Lo garantiza el flujo, no una frase en un prompt.
+4. **Quien implementa nunca se aprueba a sí mismo.** Revisa otra sesión con otro modelo, y los tests tienen que pasar.
+5. **Pocas reglas duras, aplicadas por código** (hooks y guard), no por instrucciones.
+6. **Cada pieza es una hipótesis.** Lo que no aporta, se saca.
+
+## 2. Ciclo de un cambio
+
+| Paso | Quién | Sesión | Resultado |
+|---|---|---|---|
+| Explorar + Planificar | Claude Code | Misma sesión. Una nueva sólo si la exploración se hizo muy larga | Change de OpenSpec con propuesta, escenarios y `tasks.md` en grupos (checkpoints) |
+| Implementar + testear | Codex | Nueva | Un grupo por vez. Codex frena al final de cada grupo y el humano aprueba el checkpoint. Commitea cuando quiere |
+| Revisar | Claude Code | Nueva | `review.md` |
+| Cerrar / archivar | Claude Code | La misma de la revisión | Specs actualizadas y change archivado |
+
+- **Atajo:** si el cambio es chico y no cambia comportamiento, va directo a Codex. Se cierra con los tests en verde y el commit del humano.
+- **Los checkpoints no son negociables.**
+- **Un solo cambio abierto a la vez.** Mientras uno se implementa, se puede abrir otra sesión de Claude para explorar la próxima idea, sin escribir nada. La propuesta del cambio nuevo se escribe recién cuando el anterior está archivado. Si una sesión ve, al arrancar, que hay un cambio en curso que no es el suyo, sólo explora.
+
+### Checkpoints
+
+Cada grupo de `tasks.md` termina con una línea de checkpoint, que es la aprobación del humano. Al planificar, Claude indica en cada grupo si lleva prueba humana, y el humano lo confirma al aprobar el plan:
+
+```markdown
+## Grupo 2 — Pantalla de turnos   (prueba humana: sí)
+- [x] 2.1 ...
+- [ ] CHECKPOINT 2 — aprobado por el humano
+```
+
+- **Prueba humana sí:** el grupo tiene UI o cambia un flujo que usa el humano. La prueba es obligatoria antes de aprobar.
+- **Prueba humana no:** el grupo es interno y lo cubren los tests. La prueba es opcional.
+
+Cada checkpoint tiene tres capas:
+
+1. **Tests automatizados.** Siempre. El agente escribe los tests de los escenarios del grupo y corre `npm test` hasta que dé verde.
+2. **Entrega.** Siempre. El agente frena y resume qué hizo, el resultado de los tests, qué escenarios cubren los tests y qué no, y, si corresponde, un "Cómo probarlo" de 3 a 5 pasos.
+3. **Prueba funcional.** Le corresponde al humano. El humano puede pedirle al agente que la ejecute él: es una prueba contra la app corriendo, distinta de los tests automatizados. El agente levanta la app con aprobación por comando, prueba la API con requests y la web con el navegador integrado de Codex (`browser_use`), siempre contra la base local, con cuentas de prueba cuyas contraseñas se pasan por consola. Después apaga la app.
+
+El humano tiene la última palabra. Cuando dice "aprobado", el agente tilda el checkpoint, anota debajo lo necesario y sigue con el grupo siguiente. Que el agente tilde sólo con aprobación explícita es una regla de la skill, no un bloqueo por código: si lo hiciera sin aprobación, se ve en el diff.
+
+### Estado de un cambio
+
+El estado se deduce de los archivos del cambio, no de un archivo de estado ni de los commits. El humano commitea cuando quiere y puede dejar notas o tildes sin commitear.
+
+| En los archivos | Fase |
+|---|---|
+| Faltan la propuesta, los escenarios o `tasks.md` | Planificando |
+| Grupo con tareas sin tildar | Implementando grupo N |
+| Grupo con todas las tareas tildadas y el checkpoint sin tildar | Esperando aprobación del humano |
+| Todos los checkpoints tildados y sin `review.md` | Listo para revisar |
+| `review.md` con un grupo "Correcciones" pendiente | Corrigiendo |
+| Revisión aprobada, nada pendiente | Listo para archivar |
+| El cambio está en `openspec/changes/archive/` | Cerrado |
+
+Un script del harness, `sbl-status`, lee eso y muestra la fase y el próximo paso. Un hook lo corre al iniciar cada sesión de Claude Code y de Codex. `git status` se muestra sólo como dato.
+
+### Revisión
+
+- Todo cambio con comportamiento se revisa. En cambios triviales el humano puede saltearla.
+- `review.md` arranca con el veredicto. Después vienen los problemas numerados, cada uno con severidad, `archivo:línea`, por qué es un problema y cómo reproducirlo. Las severidades son:
+  - **alta:** no se mergea.
+  - **media:** se corrige en este cambio.
+  - **baja:** opcional; va a `backlog.md`.
+- El humano elige qué corregir. Lo elegido entra como grupo "Correcciones" en `tasks.md` y lo aplica Codex.
+- Al revisor se le pide escepticismo. Se calibra después de los primeros cambios.
+
+## 3. Tests
+
+- Cada escenario tiene al menos un test automatizado, en la capa donde vive la regla.
+- Los tests de API son obligatorios. Los de componentes, cuando la UI tiene lógica.
+- `npm test` es el comando único. Su salida es resumida y usa sólo una base de datos local y descartable.
+- Los agentes no pueden borrar tests ni debilitarlos.
+- En Codex, `npm test` pide aprobación **cada vez**. No hay perfil con red ni regla permanente.
+- Los E2E quedan pendientes. Se van a correr antes de cada pase a producción.
+
+## 4. Bloqueos duros
+
+Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para que lo ejecute él.
+
+| Qué | Regla |
+|---|---|
+| Git / GitHub | Sólo lectura (`status`, `diff`, `log`, `show`, `blame`, `merge-base`…). Nada de `add`, `commit`, `push`, `branch`, `stash`, `restore`, escrituras en `.git/` ni escrituras con `gh`. Las ramas, los commits, los pushes y los PRs son del humano. |
+| Migraciones / DB | Ningún comando de prisma que se conecte a una base. El agente escribe `schema.prisma` y `migration.sql` a mano. `npm test` valida el SQL contra una base descartable y el humano aplica la migración siguiendo una guía. |
+| Producción | No se permiten `vercel deploy` / `env`, los scripts `prod:*` ni listar proyectos. |
+| `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea (falta verificar si sus hooks pueden preguntar). |
+| Dependencias | Ningún `npm` / `pnpm` / `yarn install` / `add` / `remove`, ni descargas con `npx`. El agente propone la librería y el comando exacto, y el humano lo ejecuta. |
+| `npx` | Sólo `npx --no …`, que nunca descarga. |
+| Credenciales | Nunca se escriben en archivos. |
+| Navegador personal | Ningún agente usa el navegador personal del humano (sus sesiones, cookies o perfil) sin preguntar. Claude Code pregunta cada vez (`ask` en las herramientas de Chrome). En Codex se pregunta o, si sus hooks no pueden preguntar, se desactiva el navegador externo y el humano lo habilita para una sesión puntual. El navegador integrado y aislado no tiene esta restricción. |
+
+## 5. Instalación y actualización
+
+- **Repo propio** con un `install.sh`. La primera vez instala; las siguientes actualizan sólo los archivos del harness.
+- **OpenSpec va por proyecto**, como `devDependency` con versión exacta. No hay instalación global. `install.sh`:
+  1. crea `package.json` si no existe;
+  2. corre `npm install`;
+  3. la primera vez, corre `openspec init --tools claude,codex --scope project`;
+  4. cuando cambia la versión, corre `openspec update`.
+- **Telemetría de OpenSpec apagada.**
+- **Los agentes usan `npx --no openspec …`.** Las skills de OpenSpec llaman a `openspec` a secas, y eso no funciona en el sandbox de Codex. Una regla en `AGENTS.md` lo corrige y el guard bloquea `npx` sin `--no`.
+- **El humano puede escribir `npx openspec`.** Si npm ofrece instalar algo, responde **n**: existe un paquete ajeno llamado `openspec`.
+
+### Ediciones locales del harness
+
+- No hay archivos bloqueados.
+- `AGENTS.md` tiene un bloque del harness entre los marcadores `<!-- harness:start -->` y `<!-- harness:end -->`, que se reemplaza al actualizar, y una sección `## Project` que nunca se pisa.
+- `install.sh` guarda hashes de los archivos del harness. Si encuentra uno editado localmente, no lo pisa en silencio: muestra la diferencia.
+- Las mejoras al harness se hacen en este repo, agregado con `/add-dir` desde la misma sesión.
+
+## 6. Nombres
+
+- Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
+- Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
+- En el repo, las plantillas van en `templates/`.
+
+## 7. Fuera del ciclo (más adelante)
+
+- **Preparación del pase a producción.** Es una skill aparte (`sbl-…`): hace el inventario y los chequeos, propone versión y CHANGELOG y espera el acuerdo del humano, escribe el texto del PR y arma una guía paso a paso en consola. Ejecuta todo el humano. Se construye cuando se acerque el primer release; el nombre está por definir.
+- E2E antes de los releases.
+- Calibrar al revisor.
+- Revisar si `npm test` tiene que seguir pidiendo aprobación siempre.
+
+## 8. Verificaciones pendientes antes de construir
+
+- Si Codex lee el `.codex/hooks.json` del proyecto y si necesita *trust*.
+- Si los hooks de Codex pueden preguntar o sólo bloquear.
+- Si Claude Code necesita un `CLAUDE.md` con `@AGENTS.md`.
+- Cómo es la pantalla de aprobación de `npm test` en Codex.
+- Si el sandbox de Codex deja `.git` en sólo lectura.
+- Que la telemetría de OpenSpec quede apagada.
+- Cómo pide aprobación Codex para salir del sandbox (levantar la app, `curl` a `localhost`).
+- Qué navegador usa `browser_use` de Codex y si está aislado del Chrome personal (sesiones y cookies).
