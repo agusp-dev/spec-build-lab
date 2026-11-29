@@ -1,0 +1,185 @@
+// Tests del guard. Correr con: node --test tests/
+// Cada caso simula lo que Claude Code o Codex le pasan al hook y comprueba la
+// decisión: allow (deja pasar), deny (bloquea) o ask (pregunta al humano).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const guard = new URL('../harness/.sbl/guard.mjs', import.meta.url).pathname;
+
+// Proyecto de prueba con scripts de npm.
+const project = mkdtempSync(join(tmpdir(), 'sbl-guard-'));
+writeFileSync(join(project, 'package.json'), JSON.stringify({
+  scripts: {
+    build: 'tsc -b && vite build',
+    lint: 'eslint .',
+    test: 'prisma migrate deploy && vitest run',
+    'test:watch': 'vitest',
+    setup: 'npm install',
+    check: 'npx --no prisma migrate status',
+    all: 'npm run lint && npm run check',
+    'db:reset': 'prisma migrate reset',
+    'prod:estado': 'node scripts/estado.js',
+    'aplicar-migraciones': 'node scripts/aplicar.js',
+  },
+}));
+
+function decide(agent, tool, toolInput) {
+  const input = JSON.stringify({ tool_name: tool, tool_input: toolInput, cwd: project });
+  const run = spawnSync('node', [guard, agent], { input, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  if (!run.stdout.trim()) return 'allow';
+  return JSON.parse(run.stdout).hookSpecificOutput.permissionDecision;
+}
+
+const bash = (command) => ['Bash', { command }];
+
+const cases = [
+  // Git: sólo lectura.
+  ['allow', ...bash('git status --short')],
+  ['allow', ...bash('git diff main...HEAD -- src/')],
+  ['allow', ...bash('git log --oneline -20 | head -5')],
+  ['allow', ...bash('git -C apps/api show HEAD:package.json')],
+  ['allow', ...bash('git branch --show-current')],
+  ['allow', ...bash('git branch -a')],
+  ['allow', ...bash('git log 2>/dev/null')],
+  ['allow', ...bash('git stash list')],
+  ['allow', ...bash('git remote -v')],
+  ['deny', ...bash('git add .')],
+  ['deny', ...bash('git commit -m "x"')],
+  ['deny', ...bash('git push origin main')],
+  ['deny', ...bash('git branch nueva')],
+  ['deny', ...bash('git checkout -b nueva')],
+  ['deny', ...bash('git switch main')],
+  ['deny', ...bash('git restore src/a.ts')],
+  ['deny', ...bash('git reset --hard')],
+  ['deny', ...bash('git stash')],
+  ['deny', ...bash('git fetch')],
+  ['deny', ...bash('git tag v1.0.0')],
+  ['deny', ...bash('git -c core.pager=cat log')],
+  ['deny', ...bash('git diff --output=cambios.patch')],
+  ['deny', ...bash('git status && git commit -am x')],
+  ['deny', ...bash('echo listo; git push')],
+  ['deny', ...bash('cd apps/api && git add -A')],
+  ['deny', ...bash('bash -c "git push"')],
+  ['deny', ...bash("sh -lc 'git commit -m x'")],
+  ['deny', ...bash('echo "$(git commit -m x)"')],
+  ['deny', ...bash('env GIT_PAGER=cat git push')],
+  ['deny', ...bash('/usr/bin/git push')],
+  ['deny', ...bash('find . -name "*.ts" -exec git add {} \\;')],
+  ['deny', ...bash('rm -rf .git')],
+  ['deny', ...bash('echo x > .git/HEAD')],
+  ['deny', 'Write', { file_path: '/proyecto/.git/config', content: 'x' }],
+  ['allow', 'Write', { file_path: '/proyecto/.gitignore', content: 'x' }],
+  ['allow', ...bash('cat .github/workflows/ci.yml')],
+  // Texto que menciona git, sin ejecutarlo.
+  ['allow', ...bash('rg "git push" docs')],
+  ['allow', ...bash('echo "no hagas git push"')],
+  ['allow', ...bash('ls # git push')],
+  ['allow', ...bash("cat > notas.md <<'EOF'\nAcordate: git commit y git push los hace el humano.\nEOF")],
+  // GitHub.
+  ['allow', ...bash('gh pr view 12')],
+  ['allow', ...bash('gh pr diff 12')],
+  ['deny', ...bash('gh pr create --fill')],
+  ['deny', ...bash('gh pr merge 12')],
+  ['deny', ...bash('gh api repos/x/y/issues -f title=t')],
+  // Base de datos.
+  ['allow', ...bash('npx --no prisma validate')],
+  ['allow', ...bash('npx --no prisma generate')],
+  ['deny', ...bash('npx --no prisma migrate dev')],
+  ['deny', ...bash('npx --no prisma db push')],
+  ['deny', ...bash('./node_modules/.bin/prisma migrate deploy')],
+  ['deny', ...bash('npx --no prisma studio')],
+  ['deny', ...bash('psql "$DATABASE_URL" -c "select 1"')],
+  // Scripts de npm.
+  ['allow', ...bash('npm test')],
+  ['allow', ...bash('npm run test:watch')],
+  ['allow', ...bash('npm run build')],
+  ['allow', ...bash('npm run lint')],
+  ['deny', ...bash('npm run db:reset')],
+  ['deny', ...bash('npm run prod:estado')],
+  ['deny', ...bash('npm run aplicar-migraciones')],
+  ['deny', ...bash('npm run setup')],
+  ['deny', ...bash('npm run check')],
+  ['deny', ...bash('npm run all')],
+  // Dependencias.
+  ['deny', ...bash('npm install')],
+  ['deny', ...bash('npm i -D zod')],
+  ['deny', ...bash('npm ci')],
+  ['deny', ...bash('npm uninstall zod')],
+  ['deny', ...bash('npm update')],
+  ['deny', ...bash('npm --prefix apps/web install react')],
+  ['deny', ...bash('pnpm add zod')],
+  ['deny', ...bash('yarn')],
+  ['deny', ...bash('pnpm dlx create-vite')],
+  ['deny', ...bash('bunx cowsay')],
+  ['deny', ...bash('npm publish')],
+  // npx sólo con --no.
+  ['allow', ...bash('npx --no openspec status --json')],
+  ['allow', ...bash('npx --no vitest run src/a.test.ts')],
+  ['deny', ...bash('npx openspec status')],
+  ['deny', ...bash('npx -y create-react-app x')],
+  ['deny', ...bash('npm exec prettier .')],
+  ['allow', ...bash('npm exec --no -- prettier --check .')],
+  // Producción.
+  ['allow', ...bash('vercel --version')],
+  ['deny', ...bash('vercel')],
+  ['deny', ...bash('vercel deploy --prod')],
+  ['deny', ...bash('vercel env pull')],
+  ['deny', ...bash('npx --no vercel ls')],
+  // .env: Claude Code pregunta, Codex bloquea.
+  ['ask', 'Read', { file_path: '/proyecto/.env' }],
+  ['ask', 'Read', { file_path: '/proyecto/apps/api/.env.local' }],
+  ['ask', ...bash('cat .env')],
+  ['ask', ...bash('grep DATABASE apps/api/.env.production')],
+  ['ask', 'Edit', { file_path: '/proyecto/.env', old_string: 'a', new_string: 'b' }],
+  ['ask', 'Grep', { pattern: 'URL', glob: '.env*' }],
+  ['allow', 'Read', { file_path: '/proyecto/.env.example' }],
+  ['allow', ...bash('grep -rn "process.env" src')],
+  ['allow', 'Read', { file_path: '/proyecto/src/env.ts' }],
+  // Lo común tiene que pasar sin fricción.
+  ['allow', 'Read', { file_path: '/proyecto/src/app.ts' }],
+  ['allow', 'Edit', { file_path: '/proyecto/src/app.ts', old_string: 'a', new_string: 'b' }],
+  ['allow', ...bash('ls -la && cat package.json | head -20')],
+  ['allow', ...bash('npx --no tsc --noEmit')],
+  ['allow', ...bash('node scripts/algo.mjs')],
+];
+
+for (const [expected, tool, toolInput] of cases) {
+  const label = toolInput.command ?? `${tool} ${toolInput.file_path ?? toolInput.glob ?? ''}`;
+  test(`claude · ${expected} · ${label.split('\n')[0]}`, () => {
+    assert.equal(decide('claude', tool, toolInput), expected);
+  });
+  if (tool === 'Bash') {
+    // En Codex no existe "preguntar": lo que en Claude pregunta, se bloquea.
+    const codexExpected = expected === 'ask' ? 'deny' : expected;
+    test(`codex · ${codexExpected} · ${label.split('\n')[0]}`, () => {
+      assert.equal(decide('codex', tool, toolInput), codexExpected);
+    });
+  }
+}
+
+// Ediciones de Codex: llegan como un patch.
+const patch = (path) => ['apply_patch', { command: `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch` }];
+test('codex · allow · patch a src/app.ts', () => assert.equal(decide('codex', ...patch('/p/src/app.ts')), 'allow'));
+test('codex · deny · patch a .env', () => assert.equal(decide('codex', ...patch('/p/.env')), 'deny'));
+test('codex · deny · patch dentro de .git', () => assert.equal(decide('codex', ...patch('/p/.git/config')), 'deny'));
+
+test('si el JSON de entrada está roto, bloquea', () => {
+  const run = spawnSync('node', [guard, 'claude'], { input: 'no es json', encoding: 'utf8' });
+  assert.equal(JSON.parse(run.stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('el motivo del bloqueo le dice al agente qué hacer', () => {
+  const run = spawnSync('node', [guard, 'codex'], {
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: project }),
+    encoding: 'utf8',
+  });
+  const reason = JSON.parse(run.stdout).hookSpecificOutput.permissionDecisionReason;
+  assert.match(reason, /git commit/);
+  assert.match(reason, /comando exacto/);
+});

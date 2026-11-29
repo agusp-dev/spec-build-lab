@@ -43,7 +43,7 @@ Cada checkpoint tiene tres capas:
 
 1. **Tests automatizados.** Siempre. El agente escribe los tests de los escenarios del grupo y corre `npm test` hasta que dé verde.
 2. **Entrega.** Siempre. El agente frena y resume qué hizo, el resultado de los tests, qué escenarios cubren los tests y qué no, y, si corresponde, un "Cómo probarlo" de 3 a 5 pasos.
-3. **Prueba funcional.** Le corresponde al humano. El humano puede pedirle al agente que la ejecute él: es una prueba contra la app corriendo, distinta de los tests automatizados. El agente levanta la app con aprobación por comando, prueba la API con requests y la web con el navegador integrado de Codex (`browser_use`), siempre contra la base local, con cuentas de prueba cuyas contraseñas se pasan por consola. Después apaga la app.
+3. **Prueba funcional.** Le corresponde al humano. El humano puede pedirle al agente que la ejecute él: es una prueba contra la app corriendo, distinta de los tests automatizados. El agente levanta la app con aprobación por comando, prueba la API con requests y la web con un navegador aislado (Playwright MCP, con su propio perfil, sin las sesiones del humano; lo pueden usar Claude Code y Codex, a verificar en la prueba en vivo), siempre contra la base local, con cuentas de prueba cuyas contraseñas se pasan por consola. Después apaga la app.
 
 El humano tiene la última palabra. Cuando dice "aprobado", el agente tilda el checkpoint, anota debajo lo necesario y sigue con el grupo siguiente. Que el agente tilde sólo con aprobación explícita es una regla de la skill, no un bloqueo por código: si lo hiciera sin aprobación, se ve en el diff.
 
@@ -91,11 +91,11 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 | Git / GitHub | Sólo lectura (`status`, `diff`, `log`, `show`, `blame`, `merge-base`…). Nada de `add`, `commit`, `push`, `branch`, `stash`, `restore`, escrituras en `.git/` ni escrituras con `gh`. Las ramas, los commits, los pushes y los PRs son del humano. |
 | Migraciones / DB | Ningún comando de prisma que se conecte a una base. El agente escribe `schema.prisma` y `migration.sql` a mano. `npm test` valida el SQL contra una base descartable y el humano aplica la migración siguiendo una guía. |
 | Producción | No se permiten `vercel deploy` / `env`, los scripts `prod:*` ni listar proyectos. |
-| `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea (falta verificar si sus hooks pueden preguntar). |
+| `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea, porque sus hooks no pueden preguntar (verificado). |
 | Dependencias | Ningún `npm` / `pnpm` / `yarn install` / `add` / `remove`, ni descargas con `npx`. El agente propone la librería y el comando exacto, y el humano lo ejecuta. |
 | `npx` | Sólo `npx --no …`, que nunca descarga. |
 | Credenciales | Nunca se escriben en archivos. |
-| Navegador personal | Ningún agente usa el navegador personal del humano (sus sesiones, cookies o perfil) sin preguntar. Claude Code pregunta cada vez (`ask` en las herramientas de Chrome). En Codex se pregunta o, si sus hooks no pueden preguntar, se desactiva el navegador externo y el humano lo habilita para una sesión puntual. El navegador integrado y aislado no tiene esta restricción. |
+| Navegador personal | Ningún agente usa el navegador personal del humano (sus sesiones, cookies o perfil) sin preguntar. Claude Code pregunta cada vez (`ask` en las herramientas de Chrome). Codex CLI no tiene navegador (el integrado es sólo de la app de escritorio y usa un perfil aparte). Si se usa la app, el navegador personal queda apagado y el humano lo habilita para una sesión puntual. |
 
 ## 5. Instalación y actualización
 
@@ -105,7 +105,8 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
   2. corre `npm install`;
   3. la primera vez, corre `openspec init --tools claude,codex --scope project`;
   4. cuando cambia la versión, corre `openspec update`.
-- **Telemetría de OpenSpec apagada.**
+- **Telemetría de OpenSpec apagada.** `install.sh` corre `npx --no openspec config set telemetry.enabled false`, que la apaga para el usuario en esa PC (`~/.config/openspec/config.json`). Eso cubre al humano y a los dos agentes.
+- **`CLAUDE.md` con una sola línea, `@AGENTS.md`.** Claude Code lee `AGENTS.md` sólo si no hay un `CLAUDE.md`, y `/init` crea uno. El import deja las dos cosas funcionando.
 - **Los agentes usan `npx --no openspec …`.** Las skills de OpenSpec llaman a `openspec` a secas, y eso no funciona en el sandbox de Codex. Una regla en `AGENTS.md` lo corrige y el guard bloquea `npx` sin `--no`.
 - **El humano puede escribir `npx openspec`.** Si npm ofrece instalar algo, responde **n**: existe un paquete ajeno llamado `openspec`.
 
@@ -129,13 +130,27 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 - Calibrar al revisor.
 - Revisar si `npm test` tiene que seguir pidiendo aprobación siempre.
 
-## 8. Verificaciones pendientes antes de construir
+## 8. Verificaciones (2026-11-28)
 
-- Si Codex lee el `.codex/hooks.json` del proyecto y si necesita *trust*.
-- Si los hooks de Codex pueden preguntar o sólo bloquear.
-- Si Claude Code necesita un `CLAUDE.md` con `@AGENTS.md`.
-- Cómo es la pantalla de aprobación de `npm test` en Codex.
-- Si el sandbox de Codex deja `.git` en sólo lectura.
-- Que la telemetría de OpenSpec quede apagada.
-- Cómo pide aprobación Codex para salir del sandbox (levantar la app, `curl` a `localhost`).
-- Qué navegador usa `browser_use` de Codex y si está aislado del Chrome personal (sesiones y cookies).
+Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, más la documentación oficial.
+
+**Codex**
+- **Proyecto confiable.** `.codex/hooks.json` y `.codex/config.toml` del proyecto se cargan sólo si el proyecto está marcado como confiable. Si no lo está, los hooks no corren y los comandos se ejecutan sin el guard, sin ningún aviso al modelo.
+- **Revisión de hooks.** Aunque el proyecto sea confiable, cada hook tiene que aprobarse con `/hooks`. La aprobación queda atada al contenido del hook, así que hay que repetirla cuando el hook cambia. Un hook sin aprobar no corre y no avisa.
+  - Consecuencia: `install.sh` le avisa al humano que abra Codex y apruebe los hooks con `/hooks`. Además, el hook de inicio siempre imprime el estado (`sbl-status`). Si un agente arranca sin ese mensaje, la regla en `AGENTS.md` (que Codex lee siempre, aunque los hooks estén apagados) es frenar y decirle al humano: "Los hooks del harness no están activos: abrí `/hooks` en Codex y aprobalos".
+- **`deny` funciona.** El `PreToolUse` con `permissionDecision: "deny"` bloquea el comando, y el agente ve el motivo. Lo que recibe el hook es `tool_name: "Bash"` y `tool_input.command` como texto.
+- **`ask` no funciona.** El comando corre igual, sin preguntar. En Codex sólo se puede bloquear.
+- **El inicio de sesión inyecta contexto.** Lo que el hook `SessionStart` imprime le llega al agente.
+- **El sandbox es una segunda capa.** Dentro del sandbox, `.git` es de sólo lectura (fallan `add`, `commit`, `branch` y escribir en `.git`), y la red y `localhost` están bloqueados. Pero un comando que el humano aprueba para salir del sandbox no tiene esas restricciones, así que el guard sigue siendo necesario.
+- **El revisor de aprobaciones** es el humano por defecto (`approvals_reviewer = "user"`). Existe un revisor automático (`auto_review`). El `config.toml` del proyecto fija `user` en forma explícita.
+- **Navegador:** sólo existe en la app de escritorio, con un perfil separado del Chrome personal. Codex CLI no lo tiene.
+
+**Claude Code**
+- **Lee `AGENTS.md` sólo si no hay `CLAUDE.md`.** Por eso va un `CLAUDE.md` con `@AGENTS.md`.
+- **`PreToolUse` soporta `ask`.** Muestra el motivo al humano y le pregunta. Se usa para `.env*`.
+- **Claude in Chrome usa la sesión real del navegador del humano.** Va una regla `ask` sobre `mcp__claude-in-chrome` en `.claude/settings.json`. Las reglas `ask` y `deny` del proyecto rigen aunque no se haya aceptado la confianza del proyecto.
+
+**OpenSpec 2.1.1**
+- **Telemetría.** Se apaga con `OPENSPEC_TELEMETRY=0`, con `DO_NOT_TRACK=1` o con `openspec config set telemetry.enabled false` (config del usuario). En CI se apaga sola. La misma opción apaga el chequeo de versión.
+
+**Queda para la prueba en vivo** (requiere la terminal interactiva de Codex): la pantalla de aprobación de `npm test` y de salir del sandbox, y dónde guarda Codex la aprobación de los hooks.

@@ -1,0 +1,401 @@
+#!/usr/bin/env node
+// spec-build-lab · guard
+//
+// Hook PreToolUse de Claude Code y de Codex. Recibe por stdin el JSON de la
+// herramienta que el agente quiere usar y decide: dejarla pasar, bloquearla o,
+// sólo en Claude Code, preguntarle al humano.
+//
+//   node .sbl/guard.mjs claude    desde .claude/settings.json
+//   node .sbl/guard.mjs codex     desde .codex/hooks.json
+//
+// Reglas (DESIGN.md §4):
+//   git y gh       sólo lectura.
+//   base de datos  nada de prisma migrate/db/studio ni clientes de Postgres.
+//   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*.
+//   dependencias   nada de install/add/remove/update; npx sólo con --no.
+//   .git           no se toca fuera de git.
+//   .env*          Claude Code pregunta; Codex bloquea (sus hooks no preguntan).
+//
+// Es una protección contra errores, no contra una evasión deliberada: no
+// resuelve variables, globs, alias ni el contenido de scripts .sh. Si algo
+// falla al analizar, bloquea.
+
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+
+const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
+const HINT = 'Si hace falta, pasale al humano el comando exacto para que lo ejecute él.';
+const denies = [];
+const asks = [];
+const deny = (reason) => denies.push(reason);
+
+// ---------------------------------------------------------------- comandos
+
+// Separa un comando de shell en segmentos, uno por comando simple. Corta en
+// ; & | ( ), saltos de línea y sustituciones $( ) y ` `. Cada segmento tiene
+// sus palabras sin comillas (w) y los destinos de redirecciones (r). Saltea
+// comentarios y cuerpos de heredoc. El texto entre comillas que sigue a una
+// sustitución sale con ":" adelante, porque no es un comando.
+function splitCommands(src) {
+  const segs = [];
+  const stack = [];
+  const heredocs = [];
+  let w = [], r = [], cur = '', has = false, q = '', cont = false, redir = false;
+  const endWord = () => {
+    if (has || cur !== '') (redir ? r : w).push(cur);
+    cur = ''; has = false; redir = false;
+  };
+  const endSeg = () => {
+    endWord();
+    if (w.length || r.length) segs.push({ w: cont ? [':', ...w] : w, r });
+    w = []; r = []; cont = false;
+  };
+  const close = () => { endSeg(); q = stack.pop().q; cont = q === '"'; };
+
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (q === "'") { if (c === "'") q = ''; else cur += c; continue; }
+    if (c === '\\') {
+      if (src[i + 1] !== '\n') { cur += src[i + 1] ?? ''; has = true; }
+      i++; continue;
+    }
+    if (c === '`') {
+      if (stack.at(-1)?.bt) close();
+      else { endSeg(); stack.push({ q, bt: true }); q = ''; }
+      continue;
+    }
+    if (c === '$' && src[i + 1] === '(') { endSeg(); stack.push({ q, bt: false }); q = ''; i++; continue; }
+    if (q === '"') { if (c === '"') q = ''; else cur += c; continue; }
+    if (c === "'" || c === '"') { q = c; has = true; continue; }
+    if (c === '#' && cur === '' && !has) {
+      while (i + 1 < src.length && src[i + 1] !== '\n') i++;
+      continue;
+    }
+    if (c === ')' && stack.length && !stack.at(-1).bt) { close(); continue; }
+    if (src.startsWith('<<', i) && !src.startsWith('<<<', i)) {
+      const m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([\w.-]+))/.exec(src.slice(i));
+      if (m) {
+        endWord();
+        heredocs.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4] });
+        i += m[0].length - 1; continue;
+      }
+    }
+    if (c === '\n') {
+      endSeg();
+      while (heredocs.length) {
+        const { strip, delim } = heredocs.shift();
+        while (i < src.length) {
+          const end = src.indexOf('\n', i + 1);
+          const line = src.slice(i + 1, end === -1 ? src.length : end);
+          i = end === -1 ? src.length : end;
+          if ((strip ? line.replace(/^\t+/, '') : line) === delim) break;
+        }
+      }
+      continue;
+    }
+    if (c === '<' || c === '>') {
+      if (/^\d+$/.test(cur)) { cur = ''; has = false; } else endWord();
+      while ('<>&|'.includes(src[i + 1] ?? 'x')) i++;
+      redir = true; continue;
+    }
+    if (';&|()'.includes(c)) { endSeg(); continue; }
+    if (c === ' ' || c === '\t') { if (has || cur !== '') endWord(); continue; }
+    cur += c;
+  }
+  endSeg();
+  return segs;
+}
+
+const base = (word) => word.replace(/^.*\//, '');
+const KEYWORDS = new Set(['if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', '!', '{', '}']);
+// Envoltorios que ejecutan otro comando, con sus opciones que llevan argumento.
+const WRAPPERS = {
+  env: /^(-u|-C|--unset|--chdir)$/, sudo: /^(-u|-g|-h|-p|-C|-D|-R|-T|-U|-r|-t)$/,
+  nice: /^(-n|--adjustment)$/, nohup: null, command: null, builtin: null, exec: /^-a$/,
+  time: /^(-o|-f)$/, timeout: /^(-s|-k|--signal|--kill-after)$/,
+  xargs: /^(-I|-J|-L|-n|-P|-s|-E|-d|-a)$/, stdbuf: null,
+};
+
+function checkCommand(src, ctx) {
+  for (const seg of splitCommands(src)) checkSegment(seg, ctx);
+}
+
+function checkSegment(seg, ctx) {
+  const isGit = base(seg.w[programIndex(seg.w)] ?? '') === 'git';
+  for (const word of [...seg.w, ...seg.r]) {
+    if (isEnvPath(word)) envAccess();
+    if (!isGit && isGitPath(word)) deny('No se toca la carpeta .git: git lo maneja el humano.');
+  }
+  if (seg.w[0] !== ':') checkWords(seg.w, ctx);
+}
+
+// Posición del programa que se ejecuta: saltea asignaciones (A=1), palabras
+// clave y envoltorios con sus opciones. Si encuentra `env -S "<comando>"`,
+// devuelve ese texto para revisarlo aparte.
+function programIndex(words, found = []) {
+  let i = 0;
+  while (i < words.length) {
+    const t = base(words[i]);
+    if (/^[A-Za-z_]\w*=/.test(words[i]) || KEYWORDS.has(words[i])) { i++; continue; }
+    if (!(t in WRAPPERS)) break;
+    i++;
+    while (i < words.length && words[i].startsWith('-')) {
+      if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) { found.push(words[i + 1] ?? ''); i++; }
+      else if (WRAPPERS[t]?.test(words[i])) i++;
+      i++;
+    }
+    if (t === 'timeout') i++;
+  }
+  return i;
+}
+
+// Revisa un comando ya separado en palabras.
+function checkWords(words, ctx) {
+  const inner = [];
+  const i = programIndex(words, inner);
+  inner.forEach((src) => checkCommand(src, ctx));
+  if (i >= words.length) return;
+  const name = base(words[i]);
+  const args = words.slice(i + 1);
+  switch (name) {
+    case 'git': return checkGit(args);
+    case 'gh': return checkGh(args);
+    case 'prisma': return checkPrisma(args);
+    case 'npm': return checkNpm(args, ctx);
+    case 'pnpm': case 'yarn': case 'bun': return checkOtherPm(name, args, ctx);
+    case 'npx': return checkNpx(args, ctx, 'npx');
+    case 'pnpx': case 'bunx':
+      return deny(`\`${name}\` descarga paquetes. Instalar dependencias lo hace el humano.`);
+    case 'vercel': case 'vc':
+      if (args.length === 1 && /^(-v|--version|-h|--help|help)$/.test(args[0])) return;
+      return deny('`vercel` actúa sobre los proyectos y deploys de Vercel. Producción la maneja el humano.');
+    case 'psql': case 'pg_dump': case 'pg_dumpall': case 'pg_restore': case 'createdb': case 'dropdb':
+      return deny(`\`${name}\` se conecta a una base de datos. Las bases las maneja el humano; los tests usan la base descartable de \`npm test\`.`);
+    case 'bash': case 'sh': case 'zsh': case 'dash': {
+      const flag = args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
+      if (flag !== -1) checkCommand(args[flag + 1] ?? '', ctx);
+      return;
+    }
+    case 'eval': return checkCommand(args.join(' '), ctx);
+    case 'cd':
+      if (args[0] && args[0] !== '-') ctx.cwd = resolve(ctx.cwd, args[0]);
+      return;
+    case 'find':
+      args.forEach((a, j) => {
+        if (!/^-(exec|execdir|ok|okdir)$/.test(a)) return;
+        const end = args.findIndex((b, k) => k > j && (b === ';' || b === '+'));
+        checkWords(args.slice(j + 1, end === -1 ? undefined : end), ctx);
+      });
+      return;
+  }
+}
+
+// ---------------------------------------------------------------- git y gh
+
+const GIT_READ = new Set([
+  'status', 'diff', 'log', 'show', 'blame', 'annotate', 'merge-base', 'rev-parse', 'rev-list',
+  'ls-files', 'ls-tree', 'cat-file', 'describe', 'shortlog', 'grep', 'name-rev', 'for-each-ref',
+  'show-ref', 'check-ignore', 'range-diff', 'whatchanged', 'version', 'help',
+]);
+
+function checkGit(args) {
+  let i = 0;
+  while (i < args.length && args[i].startsWith('-')) {
+    const a = args[i];
+    if (a === '-c' || a.startsWith('--config-env')) {
+      return deny('`git -c` puede cambiar la configuración y ejecutar programas. Usá git sin `-c`.');
+    }
+    if (a === '--version' || a === '--help') return;
+    if (/^(-C|--git-dir|--work-tree|--namespace)$/.test(a)) i++;
+    i++;
+  }
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  if (sub === undefined) return;
+  if (rest.some((a) => /^--output(=|$)/.test(a) || a === '--open-files-in-pager' || (sub === 'grep' && /^-O/.test(a)))) {
+    return deny(`\`git ${sub}\` con esa opción escribe archivos o abre programas.`);
+  }
+  const only = (allowed) => rest.every((a) => allowed.includes(a));
+  if (GIT_READ.has(sub)) return;
+  if (sub === 'branch' && only(['--show-current', '-a', '--all', '-r', '--remotes', '-v', '-vv', '--verbose', '--list', '-l'])) return;
+  if (sub === 'remote' && (only(['-v', '--verbose']) || ['get-url', 'show'].includes(rest[0]))) return;
+  if (sub === 'tag' && only(['-l', '--list'])) return;
+  if (sub === 'stash' && ['list', 'show'].includes(rest[0])) return;
+  if (sub === 'reflog' && (rest[0] === undefined || rest[0] === 'show' || rest[0].startsWith('-'))) return;
+  if (sub === 'worktree' && rest[0] === 'list') return;
+  if (sub === 'config' && ['--get', '--get-all', '--get-regexp', '--list', '-l'].includes(rest[0])) return;
+  deny(`\`git ${sub}${rest.length ? ' …' : ''}\` escribe en git o no está entre las lecturas permitidas. Git lo maneja el humano; los agentes sólo leen (status, diff, log, show, blame…).`);
+}
+
+const GH_READ = {
+  pr: ['view', 'list', 'diff', 'checks', 'status'], issue: ['view', 'list', 'status'],
+  repo: ['view'], run: ['view', 'list'], release: ['view', 'list'], workflow: ['view', 'list'],
+  auth: ['status'],
+};
+
+function checkGh(args) {
+  if (args.length === 0 || /^(--version|--help|-h)$/.test(args[0])) return;
+  if (GH_READ[args[0]]?.includes(args[1])) return;
+  deny(`\`gh ${args.slice(0, 2).join(' ')}\` no está entre las lecturas permitidas. GitHub lo maneja el humano; los agentes sólo leen (gh pr view, gh pr diff, gh issue view…).`);
+}
+
+// -------------------------------------------------- base de datos y paquetes
+
+function firstPositional(args, takesArg) {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--') return args[i + 1];
+    if (!args[i].startsWith('-')) return args[i];
+    if (takesArg?.test(args[i])) i++;
+  }
+  return undefined;
+}
+
+function checkPrisma(args) {
+  const sub = firstPositional(args, /^(--schema|--config)$/);
+  if (['migrate', 'db', 'studio'].includes(sub)) {
+    deny(`\`prisma ${sub}\` se conecta a la base de datos. El agente escribe schema.prisma y migration.sql a mano y las migraciones las aplica el humano.`);
+  }
+}
+
+const NPM_INSTALL = new Set([
+  'install', 'i', 'in', 'ins', 'inst', 'insta', 'instal', 'isnt', 'isnta', 'isntal', 'isntall', 'add',
+  'ci', 'clean-install', 'ic', 'install-clean', 'isntall-clean', 'install-test', 'it',
+  'install-ci-test', 'cit', 'uninstall', 'unlink', 'un', 'remove', 'rm', 'r', 'update', 'up',
+  'upgrade', 'udpate', 'link', 'ln', 'dedupe', 'ddp', 'prune', 'rebuild', 'rb', 'init', 'innit', 'create',
+]);
+const NPM_REGISTRY = new Set(['publish', 'unpublish', 'deprecate', 'dist-tag', 'owner', 'login', 'logout', 'adduser', 'add-user', 'token', 'access']);
+const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel)$/;
+const INSTALL_MSG = 'Instalar, quitar o actualizar dependencias lo hace el humano. Proponé la librería y el comando exacto (por ejemplo `npm install -D --save-exact <paquete>@<versión>`).';
+
+function checkNpm(args, ctx) {
+  let at = -1;
+  for (let j = 0; j < args.length; j++) {
+    if (NPM_ARG.test(args[j])) { j++; continue; }
+    if (!args[j].startsWith('-')) { at = j; break; }
+  }
+  const sub = at === -1 ? undefined : args[at];
+  const rest = at === -1 ? [] : args.slice(at + 1);
+  const prefix = args.find((a, j) => j > 0 && /^(--prefix|-C)$/.test(args[j - 1]));
+  const dir = prefix ? resolve(ctx.cwd, prefix) : ctx.cwd;
+  if (NPM_INSTALL.has(sub)) return deny(INSTALL_MSG);
+  if (NPM_REGISTRY.has(sub)) return deny(`\`npm ${sub}\` actúa sobre el registro de npm. Lo hace el humano.`);
+  if (sub === 'exec' || sub === 'x') return checkNpx(rest, ctx, 'npm exec');
+  if (['test', 't', 'tst', 'start', 'stop', 'restart'].includes(sub)) {
+    return checkScript({ t: 'test', tst: 'test' }[sub] ?? sub, dir, ctx);
+  }
+  if (['run', 'run-script', 'rum', 'urn'].includes(sub)) return checkScript(firstPositional(rest), dir, ctx);
+}
+
+function checkOtherPm(name, args, ctx) {
+  const sub = firstPositional(args);
+  if (name === 'yarn' && sub === undefined) return deny(INSTALL_MSG);
+  if (['install', 'i', 'add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade', 'link', 'unlink', 'import', 'prune', 'dedupe', 'ci'].includes(sub)) return deny(INSTALL_MSG);
+  if (['dlx', 'x', 'create', 'init'].includes(sub)) return deny(`\`${name} ${sub}\` descarga paquetes. Lo hace el humano.`);
+  if (sub === 'run') return checkScript(firstPositional(args.slice(args.indexOf('run') + 1)), ctx.cwd, ctx);
+}
+
+function checkNpx(args, ctx, label) {
+  let i = 0;
+  let noInstall = false;
+  while (i < args.length && args[i].startsWith('-') && args[i] !== '--') {
+    const a = args[i];
+    if (a === '--no' || a === '--no-install' || a === '--yes=false') noInstall = true;
+    if (a === '--yes' || a === '-y') noInstall = false;
+    if (a === '-c' || a === '--call') { checkCommand(args[i + 1] ?? '', ctx); i++; }
+    else if (a === '-p' || a === '--package') i++;
+    i++;
+  }
+  if (args[i] === '--') i++;
+  if (!noInstall) {
+    return deny(`\`${label}\` sin \`--no\` puede descargar e instalar paquetes. Usá \`npx --no ${args.slice(i).join(' ')}\`.`);
+  }
+  if (i < args.length) checkWords(args.slice(i), ctx);
+}
+
+// Scripts de package.json: el nombre no puede sonar a producción, migraciones
+// o base de datos, y su contenido se revisa con las mismas reglas. `test` y
+// `test:*` quedan exentos: son el comando aprobado y pueden usar la base
+// descartable.
+const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)/i;
+
+function checkScript(name, dir, ctx) {
+  if (!name || /^test(:|$)/.test(name)) return;
+  if (RISKY_SCRIPT.test(name)) {
+    return deny(`El script \`${name}\` toca producción, migraciones o la base de datos. Lo ejecuta el humano.`);
+  }
+  if ((ctx.depth ?? 0) > 5) return;
+  const pkg = findPackageJson(dir);
+  if (!pkg) return;
+  const scripts = pkg.json.scripts ?? {};
+  for (const n of [`pre${name}`, name, `post${name}`]) {
+    if (typeof scripts[n] === 'string') checkCommand(scripts[n], { cwd: pkg.dir, depth: (ctx.depth ?? 0) + 1 });
+  }
+}
+
+function findPackageJson(dir) {
+  for (let d = dir; ; d = dirname(d)) {
+    const file = join(d, 'package.json');
+    if (existsSync(file)) return { dir: d, json: JSON.parse(readFileSync(file, 'utf8')) };
+    if (dirname(d) === d) return null;
+  }
+}
+
+// ------------------------------------------------------------ rutas y archivos
+
+const isGitPath = (p) => /(^|\/)\.git(\/|$)/.test(p);
+const isEnvPath = (p) => /(^|[/=:])\.env([.*][\w.*-]*)?$/.test(p) && !/\.env\.(example|sample|template)$/.test(p);
+
+function envAccess() {
+  if (agent === 'claude') {
+    asks.push('Un agente quiere acceder a un archivo .env, que tiene credenciales. Permitilo sólo si se lo pediste vos.');
+  } else {
+    deny('Los archivos .env* tienen credenciales y los agentes no los leen ni los escriben. Si necesitás un dato de configuración, pedíselo al humano, sin que te pase secretos.');
+  }
+}
+
+function checkFile(path, write) {
+  if (!path) return;
+  if (write && isGitPath(path)) deny('No se escribe dentro de .git: git lo maneja el humano.');
+  if (isEnvPath(path)) envAccess();
+}
+
+// Rutas que toca un patch de Codex (apply_patch).
+const patchPaths = (patch) =>
+  [...patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim());
+
+// --------------------------------------------------------------------- main
+
+function main() {
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  const tool = input.tool_name ?? '';
+  const ti = input.tool_input ?? {};
+  const ctx = { cwd: input.cwd || process.cwd(), depth: 0 };
+  if (tool === 'Bash') {
+    const command = String(ti.command ?? '');
+    checkCommand(command, ctx);
+    if (/^\s*apply_patch\b/.test(command)) patchPaths(command).forEach((p) => checkFile(p, true));
+  } else if (tool === 'apply_patch') {
+    patchPaths(String(ti.command ?? ti.input ?? '')).forEach((p) => checkFile(p, true));
+  } else if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
+    checkFile(ti.file_path ?? ti.notebook_path, true);
+  } else if (tool === 'Read') {
+    checkFile(ti.file_path, false);
+  } else if (tool === 'Grep') {
+    checkFile(ti.path, false);
+    checkFile(ti.glob, false);
+  }
+}
+
+function respond(decision, reason) {
+  const out = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } };
+  process.stdout.write(`${JSON.stringify(out)}\n`);
+}
+
+try {
+  main();
+} catch (error) {
+  deny(`El guard no pudo analizar la acción (${error.message}) y la bloquea por seguridad.`);
+}
+const unique = (list) => [...new Set(list)].join(' ');
+if (denies.length) respond('deny', `Bloqueado por spec-build-lab: ${unique(denies)} ${HINT}`);
+else if (asks.length) respond('ask', `spec-build-lab: ${unique(asks)}`);
