@@ -1,0 +1,20 @@
+{
+  "description": "Hooks de spec-build-lab: estado del cambio al iniciar y guard antes de cada comando o edición. Ver .sbl/.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/.sbl/status.mjs\" --session" }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          { "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/.sbl/guard.mjs\" codex" }
+        ]
+      }
+    ]
+  }
+}

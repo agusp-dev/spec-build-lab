@@ -1,0 +1,17 @@
+# spec-build-lab: configuración de Codex para este proyecto.
+# Codex la carga sólo si el proyecto está marcado como confiable.
+
+# Sandbox: escribe sólo dentro del proyecto, sin red ni localhost, y con .git
+# en sólo lectura.
+sandbox_mode = "workspace-write"
+
+# Lo que necesita salir del sandbox (npm test, levantar la app) se pide cada
+# vez, y lo aprueba el humano, no un revisor automático.
+approval_policy = "on-request"
+approvals_reviewer = "user"
+
+[sandbox_workspace_write]
+network_access = false
+
+[features]
+hooks = true
