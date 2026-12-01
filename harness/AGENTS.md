@@ -1,0 +1,45 @@
+<!-- harness:start -->
+## spec-build-lab
+
+Este proyecto trabaja con OpenSpec y el harness spec-build-lab. Acá va sólo lo que tenés que hacer; el detalle de cada fase te lo da OpenSpec cuando la trabajás.
+
+### Al empezar
+- La sesión arranca con el mensaje `[spec-build-lab] Hooks activos` y el estado del cambio. Si no lo ves, frená y decile al humano: "Los hooks del harness no están activos: en Codex abrí `/hooks` y aprobalos; en Claude Code revisá `/hooks`".
+- Mostrale al humano la fase y el siguiente paso. Para volver a consultarlo: `node .sbl/status.mjs`.
+
+### Ciclo
+- Analizar y planificar: Claude Code. Implementar: Codex, un checkpoint por vez. Revisar y archivar: Claude Code, en una sesión nueva.
+- Hay un solo cambio abierto a la vez. Si el pedido no es sobre ese cambio, sólo explorá: no escribas archivos hasta que esté archivado.
+- Un cambio chico que no cambia comportamiento va directo a implementar, sin cambio de OpenSpec, si el humano lo pide.
+- Usá `npx --no openspec …`. Las skills de OpenSpec escriben `openspec` a secas, y eso acá no funciona.
+
+### Aprobaciones
+Cada fase termina en una casilla que se tilda sólo cuando el humano dice la frase:
+
+| Frase | Casilla |
+|---|---|
+| "análisis aprobado" | `ANÁLISIS`, al final de `proposal.md` |
+| "plan aprobado" | `PLAN`, al principio de `tasks.md` |
+| "CP N aprobado" | `CHECKPOINT N` del grupo |
+| "correcciones aprobadas" | `CHECKPOINT C` del grupo Correcciones |
+| "revisión aprobada" | `REVISIÓN`, en `review.md` |
+
+- Al llegar a una casilla, frená y esperá, aunque una skill diga "seguí hasta terminar".
+- Un pedido concreto de cambio del humano reabre sólo lo afectado. Una pregunta o un comentario no son una aprobación.
+
+### Límites
+- Git (salvo lectura), dependencias, migraciones contra una base, producción y `.env` los maneja el humano. Si el guard bloquea un comando, pasale al humano el comando exacto.
+- Nunca escribas credenciales en archivos. Las pruebas usan sólo la base local.
+- No uses el navegador personal del humano sin preguntarle.
+- No borres ni debilites tests para que pasen.
+- No reviertas cambios del humano que no son parte de tu tarea.
+- No crees `AGENTS.override.md`: en Codex reemplaza estas instrucciones.
+
+### Respuestas en consola
+- Resultado primero, listas cortas, sin narrar los pasos.
+- Al cerrar: qué cambió, qué falta y qué tiene que hacer el humano.
+- Hacé todas las verificaciones que correspondan. La brevedad es para el texto.
+<!-- harness:end -->
+
+## Project
+<!-- Lo completa el humano: comandos, documentos clave y reglas propias del proyecto. Sólo lo que no se deduce leyendo el código. -->
