@@ -32,7 +32,7 @@ Este documento reemplaza a `HARNESS-BRIEF.md`. Cada pieza es una hipótesis: se 
 Cada grupo de `tasks.md` termina con una línea de checkpoint, que es la aprobación del humano. Al planificar, Claude indica en cada grupo si lleva prueba humana, y el humano lo confirma al aprobar el plan:
 
 ```markdown
-## Grupo 2 — Pantalla de turnos   (prueba humana: sí)
+## 2. Pantalla de turnos   (prueba humana: sí)
 - [x] 2.1 ...
 - [ ] CHECKPOINT 2 — aprobado por el humano
 ```
@@ -127,6 +127,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
   4. cuando cambia la versión, corre `openspec update`.
 - **Telemetría de OpenSpec apagada.** `install.sh` corre `npx --no openspec config set telemetry.enabled false`, que la apaga para el usuario en esa PC (`~/.config/openspec/config.json`). Eso cubre al humano y a los dos agentes.
 - **`CLAUDE.md` con una sola línea, `@AGENTS.md`.** Claude Code lee `AGENTS.md` sólo si no hay un `CLAUDE.md`, y `/init` crea uno. El import deja las dos cosas funcionando.
+- **Dónde van las instrucciones.** `AGENTS.md` lleva sólo lo que vale en todas las fases (unas 40 líneas). El detalle de cada fase va en `openspec/config.yaml` (`rules` por artefacto y `operations.apply` / `archive`), que OpenSpec le pasa al agente sólo en esa fase. Si el YAML tiene un error, OpenSpec lo ignora entero con un aviso, así que `install.sh` lo valida.
 - **Los agentes usan `npx --no openspec …`.** Las skills de OpenSpec llaman a `openspec` a secas, y eso no funciona en el sandbox de Codex. Una regla en `AGENTS.md` lo corrige y el guard bloquea `npx` sin `--no`.
 - **El humano puede escribir `npx openspec`.** Si npm ofrece instalar algo, responde **n**: existe un paquete ajeno llamado `openspec`.
 

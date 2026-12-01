@@ -39,8 +39,8 @@ const tasks = (body) => ({ ...planned, [`${C}/tasks.md`]: body });
 const review = (m) => ({ [`${C}/review.md`]: `# Revisión\n\n- [${m}] REVISIÓN — aprobada por el humano\n` });
 
 const PLAN_OK = '- [x] PLAN — aprobado por el humano\n';
-const G1 = (t, cp) => `## Grupo 1 — API de turnos   (prueba humana: no)\n- [${t}] 1.1 Endpoint\n- [${cp}] CHECKPOINT 1 — aprobado por el humano\n`;
-const G2 = (t, cp) => `## Grupo 2 — Pantalla de turnos   (prueba humana: sí)\n- [${t}] 2.1 Pantalla\n- [${cp}] CHECKPOINT 2 — aprobado por el humano\n`;
+const G1 = (t, cp) => `## 1. API de turnos   (prueba humana: no)\n- [${t}] 1.1 Endpoint\n- [${cp}] CHECKPOINT 1 — aprobado por el humano\n`;
+const G2 = (t, cp) => `## 2. Pantalla de turnos   (prueba humana: sí)\n- [${t}] 2.1 Pantalla\n- [${cp}] CHECKPOINT 2 — aprobado por el humano\n`;
 const FIX = (t, cp) => `## Correcciones   (prueba humana: sí)\n- [${t}] C.1 Validar fecha\n- [${cp}] CHECKPOINT C — aprobado por el humano\n`;
 const DONE = PLAN_OK + G1('x', 'x') + G2('x', 'x');
 
@@ -152,6 +152,24 @@ test('revisión aprobada sin correcciones', () => {
 test('revisión aprobada después de corregir', () => {
   const out = status(project({ ...tasks(DONE + FIX('x', 'x')), ...review('x') }));
   assert.match(out, /Fase: Revisión aprobada/);
+});
+
+test('casilla con espacios cuenta como tildada, como en OpenSpec', () => {
+  const out = status(project(tasks(PLAN_OK + G1(' x', 'X ') + G2(' ', ' '))));
+  assert.match(out, /Fase: Implementando CP 2 de 2/);
+});
+
+test('cambio sin escenarios con skip_specs: pasa al análisis para aprobar', () => {
+  const out = status(project({
+    [`${C}/.openspec.yaml`]: 'schema: spec-driven\nskip_specs: true\n',
+    [`${C}/proposal.md`]: ANALISIS(' '),
+  }));
+  assert.match(out, /Fase: Análisis para aprobar/);
+});
+
+test('la sección "Workflow follow-up" de OpenSpec no cuenta como grupo', () => {
+  const out = status(project(tasks(`${DONE}\n## Workflow follow-up\n\n- Archivar el cambio.\n`)));
+  assert.match(out, /Fase: Listo para revisar/);
 });
 
 test('grupo sin línea de checkpoint: avisa', () => {

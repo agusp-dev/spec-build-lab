@@ -39,8 +39,9 @@ const session = args.includes('--session');
 const rootArg = args.indexOf('--root');
 const root = rootArg >= 0 ? args[rootArg + 1] : dirname(dirname(fileURLToPath(import.meta.url)));
 
-const BOX = /^\s*[-*]\s+\[([ xX])\]\s+(.*)$/;
-const isChecked = (mark) => mark !== ' ';
+// Igual que OpenSpec: sólo una x (con o sin espacios) cuenta como hecha.
+const BOX = /^\s*[-*]\s+\[([^\]]*)\]\s+(.*)$/;
+const isChecked = (mark) => mark.trim().toLowerCase() === 'x';
 
 // --- Lectura de tasks.md -----------------------------------------------------
 
@@ -111,6 +112,12 @@ function approval(path, word) {
   return box ? isChecked(box[1]) : null;
 }
 
+// Un cambio sin cambio de comportamiento declara skip_specs: true y no lleva escenarios.
+function skipsSpecs(dir) {
+  const meta = join(dir, '.openspec.yaml');
+  return existsSync(meta) && /^skip_specs:\s*true\s*$/m.test(readFileSync(meta, 'utf8'));
+}
+
 export function changeState(dir) {
   const notes = [];
   const state = (phase, detail, next, progress = null) => ({ phase, detail, next, progress, notes });
@@ -119,7 +126,7 @@ export function changeState(dir) {
   const missing = [];
   const proposalPath = join(dir, 'proposal.md');
   if (!existsSync(proposalPath)) missing.push('la propuesta (proposal.md)');
-  if (!hasSpecs(join(dir, 'specs'))) missing.push('los escenarios (specs/)');
+  if (!hasSpecs(join(dir, 'specs')) && !skipsSpecs(dir)) missing.push('los escenarios (specs/)');
   if (missing.length) {
     return state('Analizando', `Falta ${missing.join(' y ')}.`, 'Seguí el análisis con Claude Code.');
   }
