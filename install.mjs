@@ -1,0 +1,310 @@
+// spec-build-lab: instalador. Lo llama install.sh.
+//
+// La primera vez instala; las siguientes actualizan sólo los archivos del harness.
+// Nunca pisa en silencio un archivo editado en el proyecto: muestra la diferencia
+// y pregunta. Si no se reemplaza, deja la versión nueva al lado, como <archivo>.sbl-new.
+//
+// Opciones:
+//   [ruta]            carpeta del proyecto (por defecto, la actual)
+//   --skip-openspec   no instala ni actualiza OpenSpec (para los tests del harness)
+
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+
+const OPENSPEC_VERSION = '2.1.1';
+const OPENSPEC_PKG = '@fission-ai/openspec';
+const START = '<!-- harness:start -->';
+const END = '<!-- harness:end -->';
+const MANIFEST = '.sbl/manifest.json';
+// Si cambian, Codex puede pedir aprobar los hooks de nuevo.
+const HOOK_FILES = ['.codex/hooks.json', '.sbl/guard.mjs', '.sbl/status.mjs'];
+
+const repo = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const skipOpenspec = args.includes('--skip-openspec');
+const project = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
+const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
+const interactive = process.stdin.isTTY && process.stdout.isTTY;
+
+const sha = (text) => createHash('sha256').update(text).digest('hex');
+const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+const say = (text = '') => process.stdout.write(`${text}\n`);
+
+function write(rel, content) {
+  const path = join(project, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+}
+
+function run(cmd, cmdArgs, { quiet = false } = {}) {
+  const env = { ...process.env, OPENSPEC_TELEMETRY: '0' };
+  const result = spawnSync(cmd, cmdArgs, { cwd: project, env, stdio: quiet ? 'pipe' : 'inherit', encoding: 'utf8' });
+  if (result.status !== 0) {
+    const detail = quiet ? `\n${result.stderr || result.stdout}` : '';
+    throw new Error(`Falló: ${cmd} ${cmdArgs.join(' ')}${detail}`);
+  }
+  return result.stdout;
+}
+
+function fail(message) {
+  process.stderr.write(`\n${message}\n`);
+  process.exit(1);
+}
+
+// --- Chequeos previos --------------------------------------------------------
+
+function checkProject() {
+  const [major] = process.versions.node.split('.').map(Number);
+  if (major < 20) fail(`spec-build-lab necesita Node.js 20 o más nuevo (tenés ${process.versions.node}).`);
+  if (!existsSync(project)) fail(`No existe la carpeta ${project}.`);
+  if (project === repo) fail('Esta es la carpeta del harness. Corré el instalador desde la carpeta de tu proyecto.');
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: project, encoding: 'utf8' });
+  if (top.status !== 0) {
+    fail(`${project} no es un repositorio de git. Crealo con "git init" y volvé a correr el instalador.`);
+  }
+  if (resolve(top.stdout.trim()) !== project) {
+    fail(`El harness se instala en la raíz del repositorio (${top.stdout.trim()}), no en una subcarpeta.`);
+  }
+}
+
+// --- OpenSpec ----------------------------------------------------------------
+
+function installOpenspec(hadOpenspecDir) {
+  const pkgPath = join(project, 'package.json');
+  if (!existsSync(pkgPath)) {
+    write('package.json', `${JSON.stringify({ name: basename(project), private: true }, null, 2)}\n`);
+    say('· Creé package.json.');
+  }
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  const declared = pkg.devDependencies?.[OPENSPEC_PKG] ?? pkg.dependencies?.[OPENSPEC_PKG];
+  const installed = existsSync(join(project, 'node_modules', OPENSPEC_PKG, 'package.json'));
+
+  if (declared !== OPENSPEC_VERSION) {
+    say(`· Instalando OpenSpec ${OPENSPEC_VERSION} en el proyecto…`);
+    run('npm', ['install', '--save-dev', '--save-exact', `${OPENSPEC_PKG}@${OPENSPEC_VERSION}`]);
+  } else if (!installed) {
+    say('· Instalando las dependencias del proyecto (falta OpenSpec en node_modules)…');
+    run('npm', ['install']);
+  }
+
+  run('npx', ['--no', 'openspec', 'config', 'set', 'telemetry.enabled', 'false'], { quiet: true });
+  say('· Telemetría de OpenSpec apagada para tu usuario.');
+
+  if (!hadOpenspecDir) {
+    say('· Inicializando OpenSpec para Claude Code y Codex…');
+    run('npx', ['--no', 'openspec', 'init', '--tools', 'claude,codex', '--scope', 'project', '--profile', 'core', '--no-animation', '--no-copilot-cloud'], { quiet: true });
+  } else if (declared !== OPENSPEC_VERSION) {
+    say('· Actualizando las instrucciones de OpenSpec…');
+    run('npx', ['--no', 'openspec', 'update'], { quiet: true });
+  }
+}
+
+function checkOpenspecConfig() {
+  const path = join(project, 'openspec', 'config.yaml');
+  if (!existsSync(path)) return 'falta openspec/config.yaml';
+  let parse;
+  try {
+    const fromOpenspec = createRequire(join(project, 'node_modules', OPENSPEC_PKG, 'package.json'));
+    ({ parse } = fromOpenspec('yaml'));
+  } catch {
+    return null; // Sin OpenSpec instalado no se puede validar (por ejemplo, con --skip-openspec).
+  }
+  try {
+    const config = parse(readFileSync(path, 'utf8'));
+    if (!config || typeof config !== 'object' || !config.rules || !config.operations) {
+      return 'openspec/config.yaml no tiene las reglas del harness (rules y operations)';
+    }
+    return null;
+  } catch (err) {
+    return `openspec/config.yaml tiene un error y OpenSpec lo va a ignorar: ${err.message.split('\n')[0]}`;
+  }
+}
+
+// --- Archivos del harness ----------------------------------------------------
+
+function listFiles(dir, base = dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    return e.isDirectory() ? listFiles(path, base) : [relative(base, path)];
+  });
+}
+
+function plannedFiles() {
+  const files = [];
+  for (const rel of listFiles(join(repo, 'harness'))) {
+    if (rel === 'AGENTS.md' || rel === 'CLAUDE.md') continue;
+    files.push({ dest: rel, content: readFileSync(join(repo, 'harness', rel), 'utf8') });
+  }
+  for (const rel of listFiles(join(repo, 'skills'))) {
+    const content = readFileSync(join(repo, 'skills', rel), 'utf8');
+    files.push({ dest: join('.claude', 'skills', rel), content });
+    files.push({ dest: join('.agents', 'skills', rel), content });
+  }
+  return files;
+}
+
+function showDiff(current, next, label) {
+  const tmp = mkdtempSync(join(tmpdir(), 'sbl-diff-'));
+  writeFileSync(join(tmp, 'en-el-proyecto'), current);
+  writeFileSync(join(tmp, 'del-harness'), next);
+  say(`\n--- Diferencias en ${label} (- tu versión, + la del harness) ---`);
+  spawnSync('git', ['--no-pager', 'diff', '--no-index', '--color=always', 'en-el-proyecto', 'del-harness'], { cwd: tmp, stdio: 'inherit' });
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+async function ask(question) {
+  if (!interactive) return false;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`${question} [s/N] `);
+  rl.close();
+  return /^s(i|í)?$/i.test(answer.trim());
+}
+
+// Decide qué hacer con un archivo: 'same' | 'write' | 'conflict'.
+function decide(current, next, recordedHash, isNew) {
+  if (current === null) return 'write';
+  if (current === next) return 'same';
+  if (isNew) return 'write'; // lo creó este mismo instalador (por ejemplo, openspec init).
+  if (recordedHash && sha(current) === recordedHash) return 'write'; // nadie lo editó desde la última instalación.
+  return 'conflict';
+}
+
+async function resolveConflict(rel, current, next, report) {
+  showDiff(current, next, rel);
+  if (await ask(`¿Reemplazo ${rel} con la versión del harness?`)) return true;
+  write(`${rel}.sbl-new`, next);
+  report.kept.push(rel);
+  return false;
+}
+
+function harnessBlock() {
+  const template = readFileSync(join(repo, 'harness', 'AGENTS.md'), 'utf8');
+  return template.slice(template.indexOf(START), template.indexOf(END) + END.length);
+}
+
+async function installAgents(previous, existedBefore, report) {
+  const rel = 'AGENTS.md';
+  const block = harnessBlock();
+  const current = read(join(project, rel));
+  if (current === null) {
+    write(rel, readFileSync(join(repo, 'harness', 'AGENTS.md'), 'utf8'));
+    report.written.push(rel);
+    return sha(block);
+  }
+  const start = current.indexOf(START);
+  const end = current.indexOf(END);
+  if (start < 0 || end < start) {
+    write(rel, `${block}\n\n${current}`);
+    report.written.push(`${rel} (agregué el bloque del harness arriba de tu contenido)`);
+    return sha(block);
+  }
+  const currentBlock = current.slice(start, end + END.length);
+  const replaced = current.slice(0, start) + block + current.slice(end + END.length);
+  const action = decide(currentBlock, block, previous.agentsBlock, !existedBefore.has(rel));
+  if (action === 'same') return sha(block);
+  if (action === 'conflict') {
+    showDiff(currentBlock, block, `${rel} (bloque del harness)`);
+    if (!(await ask(`¿Reemplazo el bloque del harness en ${rel}?`))) {
+      write(`${rel}.sbl-new`, replaced);
+      report.kept.push(rel);
+      return previous.agentsBlock ?? null;
+    }
+  }
+  write(rel, replaced);
+  report.written.push(rel);
+  return sha(block);
+}
+
+function installClaude(report) {
+  const rel = 'CLAUDE.md';
+  const current = read(join(project, rel));
+  if (current === null) {
+    write(rel, '@AGENTS.md\n');
+    report.written.push(rel);
+  } else if (!/^@AGENTS\.md\s*$/m.test(current)) {
+    write(rel, `@AGENTS.md\n\n${current}`);
+    report.written.push(`${rel} (agregué la línea @AGENTS.md arriba de tu contenido)`);
+  }
+}
+
+function ensureGitignore(report) {
+  const current = read(join(project, '.gitignore')) ?? '';
+  if (/^\/?node_modules\/?\s*$/m.test(current)) return;
+  const sep = current && !current.endsWith('\n') ? '\n' : '';
+  write('.gitignore', `${current}${sep}node_modules/\n`);
+  report.written.push('.gitignore (agregué node_modules/)');
+}
+
+// --- Principal ---------------------------------------------------------------
+
+async function main() {
+  checkProject();
+  const previous = JSON.parse(read(join(project, MANIFEST)) ?? '{"files":{}}');
+  const files = plannedFiles();
+  const existedBefore = new Set(
+    [...files.map((f) => f.dest), 'AGENTS.md'].filter((rel) => existsSync(join(project, rel))),
+  );
+  const first = !previous.version;
+  say(first ? `Instalando spec-build-lab ${version} en ${project}` : `Actualizando spec-build-lab ${previous.version} → ${version} en ${project}`);
+
+  if (!skipOpenspec) installOpenspec(existsSync(join(project, 'openspec')));
+
+  const report = { written: [], kept: [] };
+  const manifest = { version, openspec: OPENSPEC_VERSION, files: {} };
+  const hooksBefore = HOOK_FILES.map((rel) => read(join(project, rel)));
+
+  for (const { dest, content } of files) {
+    const current = read(join(project, dest));
+    const action = decide(current, content, previous.files[dest], !existedBefore.has(dest));
+    if (action === 'same' || action === 'write') {
+      if (action === 'write') {
+        write(dest, content);
+        report.written.push(dest);
+      }
+      manifest.files[dest] = sha(content);
+    } else if (await resolveConflict(dest, current, content, report)) {
+      write(dest, content);
+      report.written.push(dest);
+      manifest.files[dest] = sha(content);
+    } else if (previous.files[dest]) {
+      manifest.files[dest] = previous.files[dest];
+    }
+  }
+  manifest.agentsBlock = await installAgents(previous, existedBefore, report);
+  installClaude(report);
+  if (!skipOpenspec) ensureGitignore(report);
+  write(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const configProblem = checkOpenspecConfig();
+  const hooksChanged = HOOK_FILES.some((rel, i) => read(join(project, rel)) !== hooksBefore[i]);
+
+  say();
+  if (report.written.length) {
+    say('Archivos instalados o actualizados:');
+    for (const rel of report.written) say(`  · ${rel}`);
+  } else {
+    say('Los archivos del harness ya estaban al día.');
+  }
+  if (report.kept.length) {
+    say('\nEstos archivos tienen cambios tuyos y no los reemplacé. La versión del harness quedó al lado, como .sbl-new; combiná lo que quieras y borrá el .sbl-new:');
+    for (const rel of report.kept) say(`  · ${rel}`);
+  }
+  if (configProblem) say(`\nAtención: ${configProblem}.`);
+
+  say('\nQué tenés que hacer ahora:');
+  let step = 1;
+  if (first || hooksChanged) {
+    say(`  ${step++}. Abrí Codex en este proyecto. Si pregunta si confiás en él, decile que sí.`);
+    say(`  ${step++}. En Codex, escribí /hooks y aprobá los hooks de spec-build-lab. Sin eso, Codex trabaja sin el guard.`);
+  }
+  if (first) say(`  ${step++}. Completá la sección "## Project" de AGENTS.md con lo propio del proyecto.`);
+  say(`  ${step++}. Revisá los cambios con git status y commitealos cuando quieras.`);
+}
+
+main().catch((err) => fail(err.message));

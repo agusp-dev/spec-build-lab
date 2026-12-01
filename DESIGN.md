@@ -137,7 +137,8 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 
 - No hay archivos bloqueados.
 - `AGENTS.md` tiene un bloque del harness entre los marcadores `<!-- harness:start -->` y `<!-- harness:end -->`, que se reemplaza al actualizar, y una sección `## Project` que nunca se pisa.
-- `install.sh` guarda hashes de los archivos del harness. Si encuentra uno editado localmente, no lo pisa en silencio: muestra la diferencia.
+- `install.sh` guarda hashes de los archivos del harness en `.sbl/manifest.json`. Si encuentra uno editado localmente (o un archivo propio que ya existía), no lo pisa en silencio: muestra la diferencia y pregunta. Si no se reemplaza, la versión del harness queda al lado como `<archivo>.sbl-new`.
+- Se corre desde la raíz del repositorio del proyecto. Si cambian los hooks, el guard o el script de estado, avisa que hay que volver a aprobar los hooks en Codex. También valida `openspec/config.yaml` con el mismo lector de YAML que usa OpenSpec y agrega `node_modules/` a `.gitignore` si falta.
 - Las mejoras al harness se hacen en este repo, agregado con `/add-dir` desde la misma sesión.
 
 ## 6. Nombres
