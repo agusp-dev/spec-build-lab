@@ -29,7 +29,7 @@ const repo = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const skipOpenspec = args.includes('--skip-openspec');
 const project = resolve(args.find((a) => !a.startsWith('--')) ?? '.');
-const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
+const { version } = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
 const interactive = process.stdin.isTTY && process.stdout.isTTY;
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');

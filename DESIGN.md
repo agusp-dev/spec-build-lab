@@ -141,6 +141,12 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 - Se corre desde la raíz del repositorio del proyecto. Si cambian los hooks, el guard o el script de estado, avisa que hay que volver a aprobar los hooks en Codex. También valida `openspec/config.yaml` con el mismo lector de YAML que usa OpenSpec y agrega `node_modules/` a `.gitignore` si falta.
 - Las mejoras al harness se hacen en este repo, agregado con `/add-dir` desde la misma sesión.
 
+### Versiones del harness
+
+- La versión está en `package.json` y el instalador la anota en `.sbl/manifest.json` de cada proyecto.
+- En 0.x, algo nuevo sube la versión menor y sólo correcciones suben el parche; una versión que obliga a hacer algo en los proyectos sube la menor y lleva **Al actualizar** en `CHANGELOG.md`. Desde 1.0.0, Semantic Versioning completo.
+- Los cambios se acumulan en "Sin publicar". Al publicar: `npm version X.Y.Z --no-git-tag-version`, la sección `## X.Y.Z — AAAA-MM-DD`, y el humano commitea (`chore: release vX.Y.Z`) y crea el tag `vX.Y.Z`. Se trabaja en `main`, sin rama `develop` ni Action, mientras no haga falta.
+
 ## 6. Nombres
 
 - Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
