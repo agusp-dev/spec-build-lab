@@ -91,6 +91,8 @@ Un script del harness, `sbl-status`, lee eso y muestra la fase y el próximo pas
 - Si no hay nada que corregir, el humano dice "revisión aprobada" y se cierra.
 - Si hay problemas, el humano dice qué está bien y qué corregir. Lo elegido entra como grupo `## Correcciones` en `tasks.md`, con su `CHECKPOINT C` y su prueba humana. Es un checkpoint más: Codex corrige, corre los tests y frena, y el humano dice "correcciones aprobadas".
 - Después, Claude verifica sólo las correcciones (no rehace la revisión) y lo anota al final de `review.md`. Si está bien, el humano dice "revisión aprobada".
+- La revisión compara contra la **base**: el hash que el agente anota debajo de PLAN al aprobarse el plan (`git rev-parse HEAD`), más lo que no está commiteado. Así no depende de cuándo commitea el humano.
+- Se reportan sólo problemas demostrables con `archivo:línea`. Estilo, arquitectura y mejoras opcionales quedan fuera. Los bajos que no se corrigen van a `backlog.md`, en la raíz del proyecto.
 - Al revisor se le pide escepticismo. Se calibra después de los primeros cambios.
 
 ## 3. Tests
@@ -142,7 +144,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 
 - Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
 - Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
-- En el repo, las plantillas van en `templates/`.
+- En el repo, `harness/` tiene los archivos que se copian al proyecto con la misma estructura, y `skills/` tiene una sola copia de cada skill, que `install.sh` instala en `.claude/skills/` (Claude Code) y en `.agents/skills/` (Codex).
 
 ## 7. Fuera del ciclo (más adelante)
 

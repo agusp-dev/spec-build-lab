@@ -13,12 +13,14 @@ rules:
     - 'Terminá proposal.md con la línea "- [ ] ANÁLISIS — aprobado por el humano". Tildala sólo cuando el humano diga "análisis aprobado".'
   specs:
     - 'Cada escenario tiene que poder convertirse en al menos un test automatizado. Usá datos y resultados concretos (valores, mensajes, códigos de respuesta).'
+  design:
+    - 'Si el cambio modifica la base de datos, seguí la skill sbl-migration.'
   tasks:
-    - 'Empezá tasks.md con la línea "- [ ] PLAN — aprobado por el humano". Tildala sólo cuando el humano diga "plan aprobado".'
+    - 'Empezá tasks.md con la línea "- [ ] PLAN — aprobado por el humano". Tildala sólo cuando el humano diga "plan aprobado", y anotá debajo "Base: <hash>" con el resultado de `git rev-parse HEAD`. La revisión compara contra ese commit.'
     - 'Cada grupo es un checkpoint. Su título lleva la prueba humana, "## N. Nombre (prueba humana: sí)" o "(prueba humana: no)", y el grupo termina con "- [ ] CHECKPOINT N — aprobado por el humano".'
     - 'Prueba humana: sí, si el grupo tiene UI o cambia un flujo que usa el humano. No, si es interno y lo cubren los tests. El humano lo confirma al aprobar el plan.'
     - 'Cada grupo incluye los tests de sus escenarios. Los de API son obligatorios; los de componentes, cuando la UI tiene lógica.'
-    - 'Los cambios de base de datos se escriben a mano (esquema y SQL de la migración). Ninguna tarea corre comandos que se conecten a una base real.'
+    - 'Los cambios de base de datos se escriben a mano (esquema, SQL de la migración y guía), según la skill sbl-migration. Ninguna tarea corre comandos que se conecten a una base real.'
     - 'Las correcciones de la revisión van en un grupo final "## Correcciones (prueba humana: sí|no)" que termina con "- [ ] CHECKPOINT C — aprobado por el humano".'
 
 operations:
