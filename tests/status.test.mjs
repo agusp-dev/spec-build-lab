@@ -1,0 +1,179 @@
+// Tests de sbl-status. Correr con: node --test tests/
+// Cada caso arma un proyecto falso con los archivos de un cambio y comprueba
+// la fase que informa el script.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const script = new URL('../harness/.sbl/status.mjs', import.meta.url).pathname;
+
+function project(files) {
+  const root = mkdtempSync(join(tmpdir(), 'sbl-status-'));
+  mkdirSync(join(root, 'openspec', 'changes', 'archive'), { recursive: true });
+  for (const [path, content] of Object.entries(files)) {
+    const full = join(root, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content);
+  }
+  return root;
+}
+
+function status(root, ...extra) {
+  const run = spawnSync('node', [script, '--root', root, ...extra], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+const C = 'openspec/changes/turnos';
+const ANALISIS = (m) => `# Turnos\n\n- [${m}] ANÁLISIS — aprobado por el humano\n`;
+const analyzed = (m = 'x') => ({
+  [`${C}/proposal.md`]: ANALISIS(m),
+  [`${C}/specs/turnos/spec.md`]: '## ADDED Requirements',
+});
+const planned = analyzed();
+const tasks = (body) => ({ ...planned, [`${C}/tasks.md`]: body });
+const review = (m) => ({ [`${C}/review.md`]: `# Revisión\n\n- [${m}] REVISIÓN — aprobada por el humano\n` });
+
+const PLAN_OK = '- [x] PLAN — aprobado por el humano\n';
+const G1 = (t, cp) => `## Grupo 1 — API de turnos   (prueba humana: no)\n- [${t}] 1.1 Endpoint\n- [${cp}] CHECKPOINT 1 — aprobado por el humano\n`;
+const G2 = (t, cp) => `## Grupo 2 — Pantalla de turnos   (prueba humana: sí)\n- [${t}] 2.1 Pantalla\n- [${cp}] CHECKPOINT 2 — aprobado por el humano\n`;
+const FIX = (t, cp) => `## Correcciones   (prueba humana: sí)\n- [${t}] C.1 Validar fecha\n- [${cp}] CHECKPOINT C — aprobado por el humano\n`;
+const DONE = PLAN_OK + G1('x', 'x') + G2('x', 'x');
+
+test('sin openspec avisa que falta instalar', () => {
+  const root = mkdtempSync(join(tmpdir(), 'sbl-status-'));
+  assert.match(status(root), /OpenSpec no está inicializado/);
+});
+
+test('sin cambios abiertos sugiere explorar y muestra el último cerrado', () => {
+  const root = project({ 'openspec/changes/archive/2026-11-20-login/proposal.md': '# Login' });
+  const out = status(root);
+  assert.match(out, /No hay ningún cambio abierto/);
+  assert.match(out, /Último cerrado: 2026-11-20-login/);
+});
+
+test('analizando: sólo existe la carpeta del cambio', () => {
+  const out = status(project({ [`${C}/.openspec.yaml`]: 'schema: spec-driven' }));
+  assert.match(out, /Fase: Analizando\. Falta la propuesta \(proposal\.md\) y los escenarios/);
+});
+
+test('análisis para aprobar', () => {
+  const out = status(project(analyzed(' ')));
+  assert.match(out, /Fase: Análisis para aprobar/);
+  assert.match(out, /"análisis aprobado"/);
+});
+
+test('análisis sin línea ANÁLISIS: no aprobado y avisa', () => {
+  const out = status(project({ ...analyzed(), [`${C}/proposal.md`]: '# Turnos' }));
+  assert.match(out, /Fase: Análisis para aprobar/);
+  assert.match(out, /no tiene la línea "- \[ \] ANÁLISIS/);
+});
+
+test('planificando: análisis aprobado, falta tasks.md', () => {
+  assert.match(status(project(planned)), /Fase: Planificando\. Falta el plan/);
+});
+
+test('plan para aprobar', () => {
+  const out = status(project(tasks(`- [ ] PLAN — aprobado por el humano\n\n${G1(' ', ' ')}`)));
+  assert.match(out, /Fase: Plan para aprobar/);
+  assert.match(out, /"plan aprobado"/);
+});
+
+test('plan sin línea PLAN: no aprobado y avisa', () => {
+  const out = status(project(tasks(G1(' ', ' '))));
+  assert.match(out, /Fase: Plan para aprobar/);
+  assert.match(out, /no tiene la línea "- \[ \] PLAN/);
+});
+
+test('implementando CP 1', () => {
+  const out = status(project(tasks(PLAN_OK + G1(' ', ' ') + G2(' ', ' '))));
+  assert.match(out, /Fase: Implementando CP 1 de 2 — API de turnos\. Tareas: 0 de 1/);
+  assert.match(out, /Checkpoints aprobados: 0 de 2/);
+});
+
+test('esperando aprobación del CP 1, prueba opcional', () => {
+  const out = status(project(tasks(PLAN_OK + G1('x', ' ') + G2(' ', ' '))));
+  assert.match(out, /Fase: Esperando tu aprobación del CP 1 de 2/);
+  assert.match(out, /la prueba es opcional/);
+  assert.match(out, /"CP 1 aprobado"/);
+});
+
+test('implementando CP 2 tras aprobar el 1', () => {
+  const out = status(project(tasks(PLAN_OK + G1('x', 'x') + G2(' ', ' '))));
+  assert.match(out, /Fase: Implementando CP 2 de 2 — Pantalla de turnos/);
+  assert.match(out, /Checkpoints aprobados: 1 de 2/);
+});
+
+test('esperando aprobación del CP 2, prueba obligatoria', () => {
+  const out = status(project(tasks(PLAN_OK + G1('x', 'x') + G2('x', ' '))));
+  assert.match(out, /Fase: Esperando tu aprobación del CP 2 de 2/);
+  assert.match(out, /Probalo vos/);
+});
+
+test('listo para revisar', () => {
+  const out = status(project(tasks(DONE)));
+  assert.match(out, /Fase: Listo para revisar/);
+  assert.match(out, /\/sbl-review/);
+});
+
+test('revisado, esperando la decisión del humano', () => {
+  const out = status(project({ ...tasks(DONE), ...review(' ') }));
+  assert.match(out, /Fase: Revisado: esperando tu decisión/);
+});
+
+test('corrigiendo', () => {
+  const out = status(project({ ...tasks(DONE + FIX(' ', ' ')), ...review(' ') }));
+  assert.match(out, /Fase: Corrigiendo\. Tareas: 0 de 1/);
+  assert.match(out, /Checkpoints aprobados: 2 de 2/);
+});
+
+test('esperando aprobación de las correcciones', () => {
+  const out = status(project({ ...tasks(DONE + FIX('x', ' ')), ...review(' ') }));
+  assert.match(out, /Fase: Esperando tu aprobación del grupo Correcciones/);
+  assert.match(out, /"correcciones aprobadas"/);
+});
+
+test('correcciones aprobadas: falta verificarlas', () => {
+  const out = status(project({ ...tasks(DONE + FIX('x', 'x')), ...review(' ') }));
+  assert.match(out, /Fase: Correcciones aprobadas/);
+  assert.match(out, /"revisión aprobada"/);
+});
+
+test('revisión aprobada sin correcciones', () => {
+  const out = status(project({ ...tasks(DONE), ...review('x') }));
+  assert.match(out, /Fase: Revisión aprobada/);
+  assert.match(out, /descripción del PR/);
+});
+
+test('revisión aprobada después de corregir', () => {
+  const out = status(project({ ...tasks(DONE + FIX('x', 'x')), ...review('x') }));
+  assert.match(out, /Fase: Revisión aprobada/);
+});
+
+test('grupo sin línea de checkpoint: avisa', () => {
+  const out = status(project(tasks(`${PLAN_OK}## Grupo 1 — API\n- [ ] 1.1 Endpoint\n`)));
+  assert.match(out, /no tiene línea de CHECKPOINT/);
+});
+
+test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
+  const out = status(project({ ...planned, 'openspec/changes/otro/proposal.md': '# Otro' }));
+  assert.match(out, /hay 2 cambios abiertos/);
+});
+
+test('modo sesión: incluye la línea que prueba que los hooks corren', () => {
+  const out = status(project(planned), '--session');
+  assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
+  assert.match(out, /sólo explorá/);
+});
+
+test('si algo falla, igual imprime la línea de hooks activos', () => {
+  const root = project(planned);
+  mkdirSync(join(root, C, 'tasks.md'));
+  const out = status(root, '--session');
+  assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
+  assert.match(out, /No pude leer el estado/);
+});

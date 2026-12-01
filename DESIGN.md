@@ -17,10 +17,11 @@ Este documento reemplaza a `HARNESS-BRIEF.md`. Cada pieza es una hipótesis: se 
 
 | Paso | Quién | Sesión | Resultado |
 |---|---|---|---|
-| Explorar + Planificar | Claude Code | Misma sesión. Una nueva sólo si la exploración se hizo muy larga | Change de OpenSpec con propuesta, escenarios y `tasks.md` en grupos (checkpoints) |
-| Implementar + testear | Codex | Nueva | Un grupo por vez. Codex frena al final de cada grupo y el humano aprueba el checkpoint. Commitea cuando quiere |
-| Revisar | Claude Code | Nueva | `review.md` |
-| Cerrar / archivar | Claude Code | La misma de la revisión | Specs actualizadas y change archivado |
+| Analizar | Claude Code | Misma sesión que el plan. Una nueva sólo si la exploración se hizo muy larga | Propuesta y escenarios. Termina con **"análisis aprobado"** |
+| Planificar | Claude Code | La misma | `design.md` y `tasks.md` en grupos (checkpoints). Termina con **"plan aprobado"** |
+| Implementar + testear | Codex | Nueva | Un grupo por vez. Codex frena al final de cada grupo y el humano dice **"CP N aprobado"**. Commitea cuando quiere |
+| Revisar | Claude Code | Nueva | `review.md`. Termina con **"revisión aprobada"**, directo o después de las correcciones |
+| Cerrar / archivar | Claude Code | La misma de la revisión | Specs actualizadas, change archivado y una propuesta de descripción del PR. El PR lo crea el humano |
 
 - **Atajo:** si el cambio es chico y no cambia comportamiento, va directo a Codex. Se cierra con los tests en verde y el commit del humano.
 - **Los checkpoints no son negociables.**
@@ -45,7 +46,19 @@ Cada checkpoint tiene tres capas:
 2. **Entrega.** Siempre. El agente frena y resume qué hizo, el resultado de los tests, qué escenarios cubren los tests y qué no, y, si corresponde, un "Cómo probarlo" de 3 a 5 pasos.
 3. **Prueba funcional.** Le corresponde al humano. El humano puede pedirle al agente que la ejecute él: es una prueba contra la app corriendo, distinta de los tests automatizados. El agente levanta la app con aprobación por comando, prueba la API con requests y la web con un navegador aislado (Playwright MCP, con su propio perfil, sin las sesiones del humano; lo pueden usar Claude Code y Codex, a verificar en la prueba en vivo), siempre contra la base local, con cuentas de prueba cuyas contraseñas se pasan por consola. Después apaga la app.
 
-El humano tiene la última palabra. Cuando dice "aprobado", el agente tilda el checkpoint, anota debajo lo necesario y sigue con el grupo siguiente. Que el agente tilde sólo con aprobación explícita es una regla de la skill, no un bloqueo por código: si lo hiciera sin aprobación, se ve en el diff.
+El humano tiene la última palabra. Cuando dice "CP N aprobado", el agente tilda el checkpoint, anota debajo lo necesario y sigue con el grupo siguiente. Que el agente tilde sólo con aprobación explícita es una regla de `AGENTS.md`, no un bloqueo por código: si lo hiciera sin aprobación, se ve en el diff.
+
+### Aprobaciones del humano
+
+Cada aprobación es una casilla en el archivo que se aprueba. El agente la tilda sólo cuando el humano dice la frase. Hasta entonces, la fase se itera todo lo que haga falta.
+
+| Frase | Casilla | Habilita |
+|---|---|---|
+| "análisis aprobado" | `- [ ] ANÁLISIS — aprobado por el humano`, al final de `proposal.md` | Escribir el plan |
+| "plan aprobado" | `- [ ] PLAN — aprobado por el humano`, al principio de `tasks.md` | Implementar el CP 1 |
+| "CP N aprobado" | `- [ ] CHECKPOINT N — aprobado por el humano`, al final de cada grupo | El grupo siguiente; después del último, la revisión |
+| "correcciones aprobadas" | `- [ ] CHECKPOINT C — aprobado por el humano`, al final del grupo Correcciones | La verificación de las correcciones |
+| "revisión aprobada" | `- [ ] REVISIÓN — aprobada por el humano`, en `review.md` | Archivar y proponer la descripción del PR |
 
 ### Estado de un cambio
 
@@ -53,12 +66,17 @@ El estado se deduce de los archivos del cambio, no de un archivo de estado ni de
 
 | En los archivos | Fase |
 |---|---|
-| Faltan la propuesta, los escenarios o `tasks.md` | Planificando |
-| Grupo con tareas sin tildar | Implementando grupo N |
-| Grupo con todas las tareas tildadas y el checkpoint sin tildar | Esperando aprobación del humano |
+| Faltan la propuesta o los escenarios | Analizando |
+| `ANÁLISIS` sin tildar | Análisis para aprobar |
+| Falta `tasks.md` | Planificando |
+| `PLAN` sin tildar | Plan para aprobar |
+| Grupo con tareas sin tildar | Implementando CP N |
+| Grupo con todas las tareas tildadas y el checkpoint sin tildar | Esperando aprobación del CP N |
 | Todos los checkpoints tildados y sin `review.md` | Listo para revisar |
-| `review.md` con un grupo "Correcciones" pendiente | Corrigiendo |
-| Revisión aprobada, nada pendiente | Listo para archivar |
+| `review.md` sin grupo Correcciones en `tasks.md` | Revisado: esperando la decisión del humano |
+| Grupo Correcciones con tareas o checkpoint pendientes | Corrigiendo / esperando aprobación de las correcciones |
+| Correcciones aprobadas y `REVISIÓN` sin tildar | Correcciones aprobadas: falta verificarlas |
+| `REVISIÓN` tildada | Revisión aprobada: archivar y proponer el PR |
 | El cambio está en `openspec/changes/archive/` | Cerrado |
 
 Un script del harness, `sbl-status`, lee eso y muestra la fase y el próximo paso. Un hook lo corre al iniciar cada sesión de Claude Code y de Codex. `git status` se muestra sólo como dato.
@@ -70,7 +88,9 @@ Un script del harness, `sbl-status`, lee eso y muestra la fase y el próximo pas
   - **alta:** no se mergea.
   - **media:** se corrige en este cambio.
   - **baja:** opcional; va a `backlog.md`.
-- El humano elige qué corregir. Lo elegido entra como grupo "Correcciones" en `tasks.md` y lo aplica Codex.
+- Si no hay nada que corregir, el humano dice "revisión aprobada" y se cierra.
+- Si hay problemas, el humano dice qué está bien y qué corregir. Lo elegido entra como grupo `## Correcciones` en `tasks.md`, con su `CHECKPOINT C` y su prueba humana. Es un checkpoint más: Codex corrige, corre los tests y frena, y el humano dice "correcciones aprobadas".
+- Después, Claude verifica sólo las correcciones (no rehace la revisión) y lo anota al final de `review.md`. Si está bien, el humano dice "revisión aprobada".
 - Al revisor se le pide escepticismo. Se calibra después de los primeros cambios.
 
 ## 3. Tests
