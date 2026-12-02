@@ -160,6 +160,15 @@ const cases = [
   ['allow', ...bash('node .sbl/status.mjs')],
   ['allow', ...bash('cat .codex/config.toml && grep -n deny .sbl/guard.mjs')],
   ['allow', ...bash("sed -n '1,20p' .sbl/guard.mjs")],
+  // Un shell que lee comandos de un heredoc o un here-string: se revisan adentro.
+  ['deny', ...bash("bash -e <<'SH'\ncurl -s localhost:3000/notes\ngit commit -m x\nSH")],
+  ['deny', ...bash('sh <<EOF\nnpm install left-pad\nEOF')],
+  ['deny', ...bash("bash <<< 'git push'")],
+  ['deny', ...bash("cat <<'EOF' | bash\ngit push\nEOF")],
+  ['deny', ...bash('echo "git commit -am x" | sh')],
+  ['allow', ...bash('echo "hola" | grep h || true')],
+  ['allow', ...bash("bash -e <<'SH'\nnpm start &\ncurl -s localhost:3000/notes\nkill %1\nSH")],
+  ['allow', ...bash("cat <<'EOF' > notas.md\ngit commit es tarea del humano\nEOF")],
   // Lo común tiene que pasar sin fricción.
   ['allow', 'Read', { file_path: '/proyecto/src/app.ts' }],
   ['allow', 'Edit', { file_path: '/proyecto/src/app.ts', old_string: 'a', new_string: 'b' }],

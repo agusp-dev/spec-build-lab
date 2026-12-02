@@ -36,22 +36,22 @@ const deny = (reason) => denies.push(reason);
 
 // Separa un comando de shell en segmentos, uno por comando simple. Corta en
 // ; & | ( ), saltos de línea y sustituciones $( ) y ` `. Cada segmento tiene
-// sus palabras sin comillas (w) y los destinos de redirecciones (r). Saltea
-// comentarios y cuerpos de heredoc. El texto entre comillas que sigue a una
+// sus palabras sin comillas (w), los destinos de redirecciones (r) y los
+// cuerpos de sus heredocs (docs). Saltea comentarios. El texto entre comillas que sigue a una
 // sustitución sale con ":" adelante, porque no es un comando.
 function splitCommands(src) {
   const segs = [];
   const stack = [];
   const heredocs = [];
-  let w = [], r = [], cur = '', has = false, q = '', cont = false, redir = false;
+  let w = [], r = [], docs = [], cur = '', has = false, q = '', cont = false, redir = false, piped = false;
   const endWord = () => {
     if (has || cur !== '') (redir ? r : w).push(cur);
     cur = ''; has = false; redir = false;
   };
   const endSeg = () => {
     endWord();
-    if (w.length || r.length) segs.push({ w: cont ? [':', ...w] : w, r });
-    w = []; r = []; cont = false;
+    if (w.length || r.length || docs.length) segs.push({ w: cont ? [':', ...w] : w, r, docs, piped });
+    w = []; r = []; docs = []; cont = false; piped = false;
   };
   const close = () => { endSeg(); q = stack.pop().q; cont = q === '"'; };
 
@@ -79,19 +79,22 @@ function splitCommands(src) {
       const m = /^<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([\w.-]+))/.exec(src.slice(i));
       if (m) {
         endWord();
-        heredocs.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4] });
+        const doc = { strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4], body: [] };
+        heredocs.push(doc);
+        docs.push(doc);
         i += m[0].length - 1; continue;
       }
     }
     if (c === '\n') {
       endSeg();
       while (heredocs.length) {
-        const { strip, delim } = heredocs.shift();
+        const { strip, delim, body } = heredocs.shift();
         while (i < src.length) {
           const end = src.indexOf('\n', i + 1);
           const line = src.slice(i + 1, end === -1 ? src.length : end);
           i = end === -1 ? src.length : end;
           if ((strip ? line.replace(/^\t+/, '') : line) === delim) break;
+          body.push(line);
         }
       }
       continue;
@@ -101,7 +104,12 @@ function splitCommands(src) {
       while ('<>&|'.includes(src[i + 1] ?? 'x')) i++;
       redir = true; continue;
     }
-    if (';&|()'.includes(c)) { endSeg(); continue; }
+    if (';&|()'.includes(c)) {
+      endSeg();
+      if (c === '|' && src[i + 1] !== '|') piped = true;
+      else if (c === '|') i++;
+      continue;
+    }
     if (c === ' ' || c === '\t') { if (has || cur !== '') endWord(); continue; }
     cur += c;
   }
@@ -120,10 +128,15 @@ const WRAPPERS = {
 };
 
 function checkCommand(src, ctx) {
-  for (const seg of splitCommands(src)) checkSegment(seg, ctx);
+  let prev = null;
+  for (const seg of splitCommands(src)) {
+    checkSegment(seg, ctx, seg.piped ? prev : null);
+    prev = seg;
+  }
 }
 
-function checkSegment(seg, ctx) {
+// `from`: el segmento que le pasa su salida por un pipe, si lo hay.
+function checkSegment(seg, ctx, from = null) {
   const isGit = base(seg.w[programIndex(seg.w)] ?? '') === 'git';
   for (const word of [...seg.w, ...seg.r]) {
     if (isEnvPath(word)) envAccess();
@@ -131,6 +144,20 @@ function checkSegment(seg, ctx) {
   }
   if (seg.w[0] !== ':' && writesControl(seg)) deny(CONTROL_MSG);
   if (seg.w[0] !== ':') checkWords(seg.w, ctx);
+  // Un shell sin -c lee los comandos de su entrada: un heredoc (bash <<'SH'),
+  // un here-string (bash <<< "...") o un archivo redirigido. Se revisan como
+  // comandos; un nombre de archivo revisado así no bloquea nada.
+  const shell = /^(bash|sh|zsh|dash)$/.test(base(seg.w[programIndex(seg.w)] ?? ''));
+  if (shell && seg.w[0] !== ':' && !seg.w.some((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) {
+    seg.docs.forEach((d) => checkCommand(d.body.join('\n'), ctx));
+    seg.r.forEach((src) => checkCommand(src, ctx));
+    // cat <<'EOF' | bash, echo "..." | sh
+    if (from) {
+      from.docs.forEach((d) => checkCommand(d.body.join('\n'), ctx));
+      const feeder = from.w.slice(programIndex(from.w));
+      if (/^(echo|printf)$/.test(base(feeder[0] ?? ''))) checkCommand(feeder.slice(1).filter((a) => !/^-/.test(a)).join(' '), ctx);
+    }
+  }
 }
 
 // Posición del programa que se ejecuta: saltea asignaciones (A=1), palabras
