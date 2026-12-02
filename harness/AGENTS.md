@@ -18,7 +18,7 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 
 | Frase | Casilla |
 |---|---|
-| "análisis aprobado" | `ANÁLISIS`, al final de `proposal.md` |
+| "análisis aprobado" | `ANÁLISIS`, al final de `proposal.md` (cubre la propuesta y los escenarios) |
 | "plan aprobado" | `PLAN`, al principio de `tasks.md` |
 | "CP N aprobado" | `CHECKPOINT N` del grupo |
 | "correcciones aprobadas" | `CHECKPOINT C` del grupo Correcciones |

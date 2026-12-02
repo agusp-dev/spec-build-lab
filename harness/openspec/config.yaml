@@ -11,6 +11,7 @@ context: |
 rules:
   proposal:
     - 'Terminá proposal.md con la línea "- [ ] ANÁLISIS — aprobado por el humano". Tildala sólo cuando el humano diga "análisis aprobado".'
+    - 'El análisis son proposal.md y los escenarios (specs/). Escribí los dos antes de pedir la aprobación; design.md y tasks.md vienen después, en el plan.'
   specs:
     - 'Cada escenario tiene que poder convertirse en al menos un test automatizado. Usá datos y resultados concretos (valores, mensajes, códigos de respuesta).'
   design:
