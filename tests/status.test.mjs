@@ -28,6 +28,14 @@ function status(root, ...extra) {
   return run.stdout;
 }
 
+// Modo sesión: Codex y Claude Code esperan JSON con el texto en additionalContext.
+function session(root) {
+  const out = JSON.parse(status(root, '--session'));
+  assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+  assert.deepEqual(Object.keys(out), ['hookSpecificOutput']);
+  return out.hookSpecificOutput.additionalContext;
+}
+
 const C = 'openspec/changes/turnos';
 const ANALISIS = (m) => `# Turnos\n\n- [${m}] ANÁLISIS — aprobado por el humano\n`;
 const analyzed = (m = 'x') => ({
@@ -183,7 +191,7 @@ test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
 });
 
 test('modo sesión: incluye la línea que prueba que los hooks corren', () => {
-  const out = status(project(planned), '--session');
+  const out = session(project(planned));
   assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
   assert.match(out, /sólo explorá/);
 });
@@ -191,7 +199,7 @@ test('modo sesión: incluye la línea que prueba que los hooks corren', () => {
 test('si algo falla, igual imprime la línea de hooks activos', () => {
   const root = project(planned);
   mkdirSync(join(root, C, 'tasks.md'));
-  const out = status(root, '--session');
+  const out = session(root);
   assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
   assert.match(out, /No pude leer el estado/);
 });

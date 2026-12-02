@@ -7,7 +7,7 @@
 //
 // Uso:
 //   node .sbl/status.mjs              estado para el humano
-//   node .sbl/status.mjs --session    lo mismo, para el hook de inicio de sesión
+//   node .sbl/status.mjs --session    lo mismo, como JSON para el hook de inicio de sesión
 //   node .sbl/status.mjs --root <dir> proyecto a leer (por defecto, el de este script)
 //
 // Fases, en orden. Cada aprobación del humano es una casilla que el agente tilda
@@ -311,9 +311,13 @@ function main() {
     out.push('');
     out.push('Para el agente: en tu primer mensaje, mostrale al humano la fase y el siguiente paso.');
     out.push('Si el pedido no es sobre el cambio abierto, sólo explorá: no escribas nada hasta que ese cambio esté archivado.');
-  } else {
-    out.push(...lines);
+    // Codex rechaza la salida de SessionStart si no es JSON válido (un texto que
+    // empieza con "[" lo intenta leer como JSON). Claude Code acepta el mismo formato.
+    const context = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: out.join('\n') } };
+    process.stdout.write(`${JSON.stringify(context)}\n`);
+    return;
   }
+  out.push(...lines);
   process.stdout.write(`${out.join('\n')}\n`);
 }
 
