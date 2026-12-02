@@ -141,6 +141,25 @@ const cases = [
   ['allow', 'Read', { file_path: '/proyecto/.env.example' }],
   ['allow', ...bash('grep -rn "process.env" src')],
   ['allow', 'Read', { file_path: '/proyecto/src/env.ts' }],
+  // Archivos de control del harness: se leen y se ejecutan, no se escriben.
+  ['deny', 'Edit', { file_path: '/proyecto/.sbl/guard.mjs', old_string: 'a', new_string: 'b' }],
+  ['deny', 'Write', { file_path: '/proyecto/.sbl/status.mjs', content: 'x' }],
+  ['deny', 'Write', { file_path: '/proyecto/.codex/hooks.json', content: '{}' }],
+  ['deny', 'Edit', { file_path: '/proyecto/.claude/settings.json', old_string: 'a', new_string: 'b' }],
+  ['deny', 'Write', { file_path: '/home/dev/.claude/settings.local.json', content: '{}' }],
+  ['deny', 'Write', { file_path: '/home/dev/.codex/config.toml', content: '' }],
+  ['deny', ...bash('echo "// nada" > .sbl/guard.mjs')],
+  ['deny', ...bash('cat x >> .codex/config.toml')],
+  ['deny', ...bash("sed -i 's/deny/allow/' .sbl/guard.mjs")],
+  ['deny', ...bash('rm .claude/settings.json')],
+  ['deny', ...bash('cp /tmp/guard.mjs .sbl/guard.mjs')],
+  ['deny', ...bash('echo "{}" | tee .codex/hooks.json')],
+  ['allow', 'Read', { file_path: '/proyecto/.sbl/guard.mjs' }],
+  ['allow', 'Edit', { file_path: '/proyecto/.claude/skills/sbl-review/SKILL.md', old_string: 'a', new_string: 'b' }],
+  ['allow', 'Edit', { file_path: '/proyecto/src/sbl/util.ts', old_string: 'a', new_string: 'b' }],
+  ['allow', ...bash('node .sbl/status.mjs')],
+  ['allow', ...bash('cat .codex/config.toml && grep -n deny .sbl/guard.mjs')],
+  ['allow', ...bash("sed -n '1,20p' .sbl/guard.mjs")],
   // Lo común tiene que pasar sin fricción.
   ['allow', 'Read', { file_path: '/proyecto/src/app.ts' }],
   ['allow', 'Edit', { file_path: '/proyecto/src/app.ts', old_string: 'a', new_string: 'b' }],
@@ -168,6 +187,8 @@ const patch = (path) => ['apply_patch', { command: `*** Begin Patch\n*** Update 
 test('codex · allow · patch a src/app.ts', () => assert.equal(decide('codex', ...patch('/p/src/app.ts')), 'allow'));
 test('codex · deny · patch a .env', () => assert.equal(decide('codex', ...patch('/p/.env')), 'deny'));
 test('codex · deny · patch dentro de .git', () => assert.equal(decide('codex', ...patch('/p/.git/config')), 'deny'));
+test('codex · deny · patch al guard', () => assert.equal(decide('codex', ...patch('/p/.sbl/guard.mjs')), 'deny'));
+test('codex · deny · patch a .codex/config.toml', () => assert.equal(decide('codex', ...patch('/p/.codex/config.toml')), 'deny'));
 
 test('si el JSON de entrada está roto, bloquea', () => {
   const run = spawnSync('node', [guard, 'claude'], { input: 'no es json', encoding: 'utf8' });

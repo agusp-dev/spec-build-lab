@@ -14,6 +14,9 @@
 //   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*.
 //   dependencias   nada de install/add/remove/update; npx sólo con --no.
 //   .git           no se toca fuera de git.
+//   control        .sbl/, .codex/ y .claude/settings*.json no se escriben: los
+//                  hooks siguen aprobados aunque cambie el guard, así que el
+//                  agente no puede tocar los archivos que lo controlan.
 //   .env*          Claude Code pregunta; Codex bloquea (sus hooks no preguntan).
 //
 // Es una protección contra errores, no contra una evasión deliberada: no
@@ -126,6 +129,7 @@ function checkSegment(seg, ctx) {
     if (isEnvPath(word)) envAccess();
     if (!isGit && isGitPath(word)) deny('No se toca la carpeta .git: git lo maneja el humano.');
   }
+  if (seg.w[0] !== ':' && writesControl(seg)) deny(CONTROL_MSG);
   if (seg.w[0] !== ':') checkWords(seg.w, ctx);
 }
 
@@ -345,6 +349,22 @@ function findPackageJson(dir) {
 const isGitPath = (p) => /(^|\/)\.git(\/|$)/.test(p);
 const isEnvPath = (p) => /(^|[/=:])\.env([.*][\w.*-]*)?$/.test(p) && !/\.env\.(example|sample|template)$/.test(p);
 
+// Archivos de control del harness: el guard, el estado, los hooks y el sandbox,
+// en el proyecto y en las carpetas de configuración del usuario.
+const isControlPath = (p) => /(^|\/)\.(sbl|codex)(\/|$)/.test(p) || /(^|\/)\.claude\/settings(\.local)?\.json$/.test(p);
+const CONTROL_MSG = 'Los archivos de control del harness (.sbl/, .codex/, .claude/settings*.json) los cambia sólo el humano. Proponé el cambio exacto para que lo haga él.';
+const WRITERS = new Set(['cp', 'mv', 'rm', 'rmdir', 'unlink', 'tee', 'touch', 'truncate', 'ln', 'chmod', 'chown', 'install', 'dd', 'mkdir', 'rsync', 'shred']);
+
+// Un comando escribe en un archivo de control si lo redirige ahí, si es un
+// programa que escribe archivos y lo nombra, o si es sed/perl con -i.
+function writesControl(seg) {
+  if (seg.r.some(isControlPath)) return true;
+  if (!seg.w.some(isControlPath)) return false;
+  const prog = base(seg.w[programIndex(seg.w)] ?? '');
+  if (WRITERS.has(prog)) return true;
+  return (prog === 'sed' || prog === 'perl') && seg.w.some((w) => /^-[A-Za-z]*i|^--in-place/.test(w));
+}
+
 function envAccess() {
   if (agent === 'claude') {
     asks.push('Un agente quiere acceder a un archivo .env, que tiene credenciales. Permitilo sólo si se lo pediste vos.');
@@ -356,6 +376,7 @@ function envAccess() {
 function checkFile(path, write) {
   if (!path) return;
   if (write && isGitPath(path)) deny('No se escribe dentro de .git: git lo maneja el humano.');
+  if (write && isControlPath(path)) deny(CONTROL_MSG);
   if (isEnvPath(path)) envAccess();
 }
 

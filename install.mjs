@@ -23,7 +23,9 @@ const START = '<!-- harness:start -->';
 const END = '<!-- harness:end -->';
 const MANIFEST = '.sbl/manifest.json';
 // Si cambian, Codex puede pedir aprobar los hooks de nuevo.
-const HOOK_FILES = ['.codex/hooks.json', '.sbl/guard.mjs', '.sbl/status.mjs'];
+// Codex pide aprobar los hooks otra vez sólo si cambia este archivo; si cambian
+// los scripts que llama, la aprobación sigue valiendo (probado en Codex 0.169).
+const CODEX_HOOKS = '.codex/hooks.json';
 
 const repo = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -257,7 +259,7 @@ async function main() {
 
   const report = { written: [], kept: [] };
   const manifest = { version, openspec: OPENSPEC_VERSION, files: {} };
-  const hooksBefore = HOOK_FILES.map((rel) => read(join(project, rel)));
+  const hooksBefore = read(join(project, CODEX_HOOKS));
 
   for (const { dest, content } of files) {
     const current = read(join(project, dest));
@@ -282,7 +284,7 @@ async function main() {
   write(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 
   const configProblem = checkOpenspecConfig();
-  const hooksChanged = HOOK_FILES.some((rel, i) => read(join(project, rel)) !== hooksBefore[i]);
+  const hooksChanged = read(join(project, CODEX_HOOKS)) !== hooksBefore;
 
   say();
   if (report.written.length) {

@@ -62,10 +62,11 @@ Cuando un agente necesita algo de esta lista, te pasa el comando exacto para que
 - Desplegar o tocar producción.
 - Leer `.env*`. En Claude Code te pregunta; en Codex está bloqueado.
 - Usar tu navegador personal sin preguntarte.
+- Editar los archivos de control del harness: `.sbl/`, `.codex/` y `.claude/settings*.json`.
 
 ## Problemas comunes
 
-- **"Los hooks del harness no están activos".** En Codex, abrí `/hooks` y aprobalos. Pasa la primera vez y cuando una actualización cambia los hooks.
+- **"Los hooks del harness no están activos".** En Codex, abrí `/hooks` y aprobalos. Pasa la primera vez y cuando una actualización cambia `.codex/hooks.json`.
 - **El agente no frenó en un checkpoint.** Decíselo: las casillas se tildan sólo con tu aprobación, y el cambio se ve en el diff.
 - **`npx openspec` ofrece instalar un paquete.** Respondé **n**: existe un paquete ajeno con ese nombre. OpenSpec ya está en el proyecto; los agentes usan `npx --no openspec`.
 

@@ -65,7 +65,19 @@ test('actualización: reemplaza un archivo que nadie editó', () => {
   writeFileSync(join(root, '.sbl/manifest.json'), JSON.stringify(manifest));
   const out = install(root);
   assert.equal(file(root, '.sbl/guard.mjs'), harness('.sbl/guard.mjs'));
-  assert.match(out, /\/hooks/, 'el guard cambió: hay que volver a aprobar los hooks');
+  assert.doesNotMatch(out, /\/hooks/, 'Codex no pide reaprobar los hooks si sólo cambia un script');
+});
+
+test('actualización de .codex/hooks.json: pide volver a aprobar los hooks', () => {
+  const root = project();
+  install(root);
+  const manifest = JSON.parse(file(root, '.sbl/manifest.json'));
+  writeFileSync(join(root, '.codex/hooks.json'), '{}\n');
+  manifest.files['.codex/hooks.json'] = createHash('sha256').update('{}\n').digest('hex');
+  writeFileSync(join(root, '.sbl/manifest.json'), JSON.stringify(manifest));
+  const out = install(root);
+  assert.equal(file(root, '.codex/hooks.json'), harness('.codex/hooks.json'));
+  assert.match(out, /\/hooks/);
 });
 
 test('archivo editado en el proyecto: no lo pisa y deja .sbl-new', () => {

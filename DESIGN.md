@@ -116,6 +116,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 | `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea, porque sus hooks no pueden preguntar (verificado). |
 | Dependencias | Ningún `npm` / `pnpm` / `yarn install` / `add` / `remove`, ni descargas con `npx`. El agente propone la librería y el comando exacto, y el humano lo ejecuta. |
 | `npx` | Sólo `npx --no …`, que nunca descarga. |
+| Archivos de control | Los agentes no escriben en `.sbl/`, `.codex/` ni `.claude/settings*.json` (del proyecto o del usuario). Codex no pide reaprobar los hooks cuando cambia el script que llaman, así que si el agente pudiera editar el guard, podría debilitarlo sin aviso. Leerlos y ejecutar `node .sbl/status.mjs` está permitido. |
 | Credenciales | Nunca se escriben en archivos. |
 | Navegador personal | Ningún agente usa el navegador personal del humano (sus sesiones, cookies o perfil) sin preguntar. Claude Code pregunta cada vez (`ask` en las herramientas de Chrome). Codex CLI no tiene navegador (el integrado es sólo de la app de escritorio y usa un perfil aparte). Si se usa la app, el navegador personal queda apagado y el humano lo habilita para una sesión puntual. |
 
@@ -138,7 +139,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 - No hay archivos bloqueados.
 - `AGENTS.md` tiene un bloque del harness entre los marcadores `<!-- harness:start -->` y `<!-- harness:end -->`, que se reemplaza al actualizar, y una sección `## Project` que nunca se pisa.
 - `install.sh` guarda hashes de los archivos del harness en `.sbl/manifest.json`. Si encuentra uno editado localmente (o un archivo propio que ya existía), no lo pisa en silencio: muestra la diferencia y pregunta. Si no se reemplaza, la versión del harness queda al lado como `<archivo>.sbl-new`.
-- Se corre desde la raíz del repositorio del proyecto. Si cambian los hooks, el guard o el script de estado, avisa que hay que volver a aprobar los hooks en Codex. También valida `openspec/config.yaml` con el mismo lector de YAML que usa OpenSpec y agrega `node_modules/` a `.gitignore` si falta.
+- Se corre desde la raíz del repositorio del proyecto. Si cambia `.codex/hooks.json`, avisa que hay que volver a aprobar los hooks en Codex. También valida `openspec/config.yaml` con el mismo lector de YAML que usa OpenSpec y agrega `node_modules/` a `.gitignore` si falta.
 - Las mejoras al harness se hacen en este repo, agregado con `/add-dir` desde la misma sesión.
 
 ### Versiones del harness
@@ -166,7 +167,9 @@ Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, m�
 
 **Codex**
 - **Proyecto confiable.** `.codex/hooks.json` y `.codex/config.toml` del proyecto se cargan sólo si el proyecto está marcado como confiable. Si no lo está, los hooks no corren y los comandos se ejecutan sin el guard, sin ningún aviso al modelo.
-- **Revisión de hooks.** Aunque el proyecto sea confiable, cada hook tiene que aprobarse con `/hooks`. La aprobación queda atada al contenido del hook, así que hay que repetirla cuando el hook cambia. Un hook sin aprobar no corre y no avisa.
+- **Revisión de hooks.** Aunque el proyecto sea confiable, cada hook tiene que aprobarse con `/hooks`. La aprobación queda atada a la definición del hook en `hooks.json` (el comando), no al contenido del script que llama: al actualizar `guard.mjs` o `status.mjs`, los hooks siguieron aprobados (verificado en la prueba en vivo). Un hook sin aprobar no corre y no avisa.
+  - Por eso el guard no deja que los agentes escriban en los archivos de control (ver la tabla de reglas).
+- **Salida de `SessionStart`.** Tiene que ser JSON válido (`hookSpecificOutput.additionalContext`). Con texto suelto que empieza con `[`, Codex muestra "hook returned invalid session start JSON output" y descarta el mensaje (verificado). Claude Code acepta el mismo formato.
   - Consecuencia: `install.sh` le avisa al humano que abra Codex y apruebe los hooks con `/hooks`. Además, el hook de inicio siempre imprime el estado (`sbl-status`). Si un agente arranca sin ese mensaje, la regla en `AGENTS.md` (que Codex lee siempre, aunque los hooks estén apagados) es frenar y decirle al humano: "Los hooks del harness no están activos: abrí `/hooks` en Codex y aprobalos".
 - **`deny` funciona.** El `PreToolUse` con `permissionDecision: "deny"` bloquea el comando, y el agente ve el motivo. Lo que recibe el hook es `tool_name: "Bash"` y `tool_input.command` como texto.
 - **`ask` no funciona.** El comando corre igual, sin preguntar. En Codex sólo se puede bloquear.
@@ -183,4 +186,4 @@ Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, m�
 **OpenSpec 2.1.1**
 - **Telemetría.** Se apaga con `OPENSPEC_TELEMETRY=0`, con `DO_NOT_TRACK=1` o con `openspec config set telemetry.enabled false` (config del usuario). En CI se apaga sola. La misma opción apaga el chequeo de versión.
 
-**Queda para la prueba en vivo** (requiere la terminal interactiva de Codex): la pantalla de aprobación de `npm test` y de salir del sandbox, y dónde guarda Codex la aprobación de los hooks.
+**Queda para la prueba en vivo** (requiere la terminal interactiva de Codex): la pantalla de aprobación de `npm test` y de salir del sandbox, y el resto del ciclo.

@@ -34,6 +34,7 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 - No borres ni debilites tests para que pasen.
 - No reviertas cambios del humano que no son parte de tu tarea.
 - No crees `AGENTS.override.md`: en Codex reemplaza estas instrucciones.
+- `.sbl/`, `.codex/` y `.claude/settings*.json` los cambia el humano: proponé el cambio exacto.
 
 ### Respuestas en consola
 - Resultado primero, listas cortas, sin narrar los pasos.
