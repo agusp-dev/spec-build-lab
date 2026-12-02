@@ -261,7 +261,7 @@ function gitInfo(cwd) {
     const branch = execFileSync('git', ['branch', '--show-current'], opts).trim();
     const changed = execFileSync('git', ['status', '--porcelain'], opts).split('\n').filter(Boolean).length;
     const files = changed === 1 ? '1 archivo' : `${changed} archivos`;
-    return `Git: rama ${branch || '(sin rama)'}, ${changed ? `${files} sin commitear` : 'sin cambios'} (sólo informativo).`;
+    return { branch, line: `Git: rama ${branch || '(sin rama)'}, ${changed ? `${files} sin commitear` : 'sin cambios'} (sólo informativo).` };
   } catch {
     return null;
   }
@@ -297,7 +297,11 @@ export function report(projectRoot) {
   }
 
   const git = gitInfo(projectRoot);
-  if (git) lines.push(git);
+  // Cada cambio va en su rama, con el mismo nombre que su carpeta en OpenSpec.
+  if (git && active.length === 1 && git.branch !== active[0]) {
+    lines.push(`Ojo: estás en la rama ${git.branch || '(sin rama)'}. El cambio va en su propia rama: \`git switch -c ${active[0]}\` (lo que no commiteaste pasa a la rama nueva), o \`git switch ${active[0]}\` si ya existe.`);
+  }
+  if (git) lines.push(git.line);
   return lines;
 }
 

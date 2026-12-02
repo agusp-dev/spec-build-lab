@@ -190,6 +190,20 @@ test('propuesta con encabezados traducidos: avisa', () => {
   assert.match(out, /no tiene "## Why": los encabezados de OpenSpec van en inglés/);
 });
 
+test('rama distinta del cambio: propone crear la rama con su nombre', () => {
+  const root = project(planned);
+  spawnSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  assert.match(status(root), /estás en la rama main\. El cambio va en su propia rama: `git switch -c turnos`/);
+});
+
+test('rama con el nombre del cambio: no avisa', () => {
+  const root = project(planned);
+  spawnSync('git', ['init', '-q', '-b', 'turnos'], { cwd: root });
+  const out = status(root);
+  assert.doesNotMatch(out, /propia rama/);
+  assert.match(out, /Git: rama turnos/);
+});
+
 test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
   const out = status(project({ ...planned, 'openspec/changes/otro/proposal.md': '# Otro' }));
   assert.match(out, /hay 2 cambios abiertos/);

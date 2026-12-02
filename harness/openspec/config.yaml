@@ -14,10 +14,12 @@ rules:
     - 'Terminá proposal.md con la línea "- [ ] ANÁLISIS — aprobado por el humano". Tildala sólo cuando el humano diga "análisis aprobado".'
     - 'El análisis son proposal.md y los escenarios (specs/). Escribí los dos antes de pedir la aprobación; design.md y tasks.md vienen después, en el plan.'
     - 'Antes de pedir la aprobación, corré `npx --no openspec validate <cambio> --strict` y corregí lo que marque.'
+    - 'Al crear el cambio, proponé al humano su rama, con el mismo nombre que la carpeta del cambio: `git switch -c <cambio>`. Lo que no está commiteado pasa a la rama nueva.'
   specs:
     - 'Cada escenario tiene que poder convertirse en al menos un test automatizado. Usá datos y resultados concretos (valores, mensajes, códigos de respuesta).'
   design:
     - 'Si el cambio modifica la base de datos, seguí la skill sbl-migration.'
+    - 'Si el cambio no necesita diseño, escribí igual design.md con una línea que diga por qué. Así OpenSpec no lo da por pendiente al archivar.'
   tasks:
     - 'Empezá tasks.md con la línea "- [ ] PLAN — aprobado por el humano". Tildala sólo cuando el humano diga "plan aprobado", y anotá debajo "Base: <hash>" con el resultado de `git rev-parse HEAD`. La revisión compara contra ese commit.'
     - 'Cada grupo es un checkpoint. Su título lleva la prueba humana, "## N. Nombre (prueba humana: sí)" o "(prueba humana: no)", y el grupo termina con "- [ ] CHECKPOINT N — aprobado por el humano".'
@@ -41,4 +43,4 @@ operations:
     guidance:
       - 'Archivá sólo si la línea REVISIÓN de review.md está tildada, o si el humano decidió saltear la revisión de este cambio.'
       - 'Antes de archivar, corré `npx --no openspec validate <cambio> --strict`. Si falla, no archives: mostrale el error al humano y proponé la corrección.'
-      - 'Después de archivar, proponé la descripción del PR: qué cambia y por qué, escenarios cubiertos, cómo probarlo y pasos manuales (por ejemplo, migraciones). El PR lo crea el humano.'
+      - 'Después de archivar, proponé la descripción del PR: qué cambia y por qué, escenarios cubiertos, cómo probarlo y pasos manuales (por ejemplo, migraciones). Sin firma ni línea de atribución. El PR lo crea el humano.'

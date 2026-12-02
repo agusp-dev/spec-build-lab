@@ -1,5 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
   "permissions": {
     "allow": [
       "Bash(npx --no openspec *)",
@@ -17,7 +21,10 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.sbl/status.mjs\" --session" }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.sbl/status.mjs\" --session"
+          }
         ]
       }
     ],
@@ -25,7 +32,10 @@
       {
         "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.sbl/guard.mjs\" claude" }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.sbl/guard.mjs\" claude"
+          }
         ]
       }
     ]
