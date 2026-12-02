@@ -12,7 +12,7 @@ Revisás un cambio que implementó otro agente. Sólo escribís `review.md`, el 
 1. `node .sbl/status.mjs`: confirmá la fase y el nombre del cambio.
 2. Del cambio (`openspec/changes/<cambio>/`): `proposal.md`, los escenarios de `specs/`, `design.md` si existe, y `tasks.md`.
 3. El código: `git diff <base>`, donde `<base>` es el hash anotado debajo de la línea PLAN de `tasks.md`. Incluye lo commiteado y lo que no. Sumá los archivos nuevos sin seguimiento que lista `git status --porcelain` (líneas `??`). Si no hay base anotada, pedísela al humano.
-4. Corré `npm test`.
+4. Corré `npm test` y `npx --no openspec validate <cambio> --strict`.
 
 ## Qué reportar
 
@@ -21,7 +21,8 @@ Sólo problemas demostrables con `archivo:línea`:
 - un escenario sin test automatizado, o un test borrado o debilitado;
 - en la API: fallas de seguridad o de integridad de datos;
 - una migración sin guía, o con un SQL que no corresponde al esquema (ver la skill `sbl-migration`);
-- credenciales escritas en archivos.
+- credenciales escritas en archivos;
+- la validación de OpenSpec falla (estructura de la propuesta o de los escenarios rota).
 
 Fuera de la revisión: estilo, arquitectura, mantenibilidad y mejoras opcionales.
 

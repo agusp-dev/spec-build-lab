@@ -132,6 +132,10 @@ export function changeState(dir) {
   }
   const analysis = approval(proposalPath, 'AN[ÁA]LISIS');
   if (analysis === null) notes.push('proposal.md no tiene la línea "- [ ] ANÁLISIS — aprobado por el humano".');
+  // `openspec validate` no detecta estos encabezados traducidos; sin ellos, OpenSpec no lee la propuesta.
+  const proposal = readFileSync(proposalPath, 'utf8');
+  const lost = ['## Why', '## What Changes'].filter((h) => !new RegExp(`^${h}\\s*$`, 'm').test(proposal));
+  if (lost.length) notes.push(`proposal.md no tiene ${lost.map((h) => `"${h}"`).join(' ni ')}: los encabezados de OpenSpec van en inglés.`);
   if (!analysis) {
     return state(
       'Análisis para aprobar',

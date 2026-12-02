@@ -151,6 +151,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 ## 6. Nombres
 
 - Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
+- En los artefactos de OpenSpec, los encabezados y palabras clave del formato (`## Why`, `## What Changes`, `### Requirement:`, `#### Scenario:`, SHALL/MUST, GIVEN/WHEN/THEN) quedan en inglés: OpenSpec los lee para validar y archivar. Para que no se rompan: la regla está en el `context` de `config.yaml`; el agente corre `openspec validate <cambio> --strict` antes de pedir el análisis y el plan, y antes de archivar; `/sbl-review` también lo corre; y `status.mjs` avisa si faltan `## Why` o `## What Changes`, porque `validate` no lo detecta (verificado en 2.1.1).
 - Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
 - En el repo, `harness/` tiene los archivos que se copian al proyecto con la misma estructura, y `skills/` tiene una sola copia de cada skill, que `install.sh` instala en `.claude/skills/` (Claude Code) y en `.agents/skills/` (Codex).
 

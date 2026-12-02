@@ -37,7 +37,7 @@ function session(root) {
 }
 
 const C = 'openspec/changes/turnos';
-const ANALISIS = (m) => `# Turnos\n\n- [${m}] ANÁLISIS — aprobado por el humano\n`;
+const ANALISIS = (m) => `# Proposal\n\n## Why\n\nTurnos.\n\n## What Changes\n\n- Pantalla de turnos.\n\n- [${m}] ANÁLISIS — aprobado por el humano\n`;
 const analyzed = (m = 'x') => ({
   [`${C}/proposal.md`]: ANALISIS(m),
   [`${C}/specs/turnos/spec.md`]: '## ADDED Requirements',
@@ -183,6 +183,11 @@ test('la sección "Workflow follow-up" de OpenSpec no cuenta como grupo', () => 
 test('grupo sin línea de checkpoint: avisa', () => {
   const out = status(project(tasks(`${PLAN_OK}## Grupo 1 — API\n- [ ] 1.1 Endpoint\n`)));
   assert.match(out, /no tiene línea de CHECKPOINT/);
+});
+
+test('propuesta con encabezados traducidos: avisa', () => {
+  const out = status(project({ ...planned, [`${C}/proposal.md`]: `# Propuesta\n\n## Por qué\n\nx\n\n## What Changes\n\n- y\n\n- [x] ANÁLISIS — aprobado por el humano\n` }));
+  assert.match(out, /no tiene "## Why": los encabezados de OpenSpec van en inglés/);
 });
 
 test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
