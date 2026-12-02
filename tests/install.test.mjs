@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -141,6 +141,36 @@ test('CLAUDE.md propio: agrega @AGENTS.md arriba una sola vez', () => {
   install(root);
   install(root);
   assert.equal(file(root, 'CLAUDE.md'), '@AGENTS.md\n\nRespondé corto.\n');
+});
+
+test('documentos del proyecto: los crea vacíos, avisa y pide completarlos', () => {
+  const root = project();
+  const out = install(root);
+  for (const rel of ['docs/PRODUCT.md', 'docs/CONVENTIONS.md', 'docs/UI.md']) {
+    assert.equal(file(root, rel), readFileSync(join(repo, 'starter', rel), 'utf8'));
+    assert.match(out, new RegExp(`· ${rel}: `));
+  }
+  assert.match(out, /Documentos del proyecto creados vacíos/);
+  assert.match(out, /Completá docs\/PRODUCT\.md, docs\/CONVENTIONS\.md, docs\/UI\.md/);
+});
+
+test('documentos del proyecto: nunca pisa lo que escribió el humano', () => {
+  const root = project({ 'docs/PRODUCT.md': '# Producto\n\nTurnos para consultorios.\n' });
+  install(root);
+  writeFileSync(join(root, 'docs/CONVENTIONS.md'), '# Convenciones\n\nkebab-case.\n');
+  const out = install(root);
+  assert.equal(file(root, 'docs/PRODUCT.md'), '# Producto\n\nTurnos para consultorios.\n');
+  assert.equal(file(root, 'docs/CONVENTIONS.md'), '# Convenciones\n\nkebab-case.\n');
+  assert.doesNotMatch(out, /creados vacíos/);
+  assert.match(out, /Completá docs\/UI\.md y borrá/, 'UI.md sigue sin completar');
+});
+
+test('documentos del proyecto: si el humano borró UI.md, no lo vuelve a crear', () => {
+  const root = project();
+  install(root);
+  rmSync(join(root, 'docs/UI.md'));
+  install(root);
+  assert.ok(!existsSync(join(root, 'docs/UI.md')));
 });
 
 test('rechaza una carpeta que no es repositorio de git', () => {

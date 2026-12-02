@@ -13,4 +13,5 @@ Primera versión del harness:
 - `node .sbl/status.mjs` muestra la fase del cambio y el siguiente paso; corre al iniciar cada sesión.
 - Reglas por fase en `openspec/config.yaml` y reglas generales en `AGENTS.md`.
 - Skills `sbl-review` (revisión con `review.md`) y `sbl-migration` (migraciones escritas a mano con guía de aplicación).
+- Documentos del proyecto `docs/PRODUCT.md`, `docs/CONVENTIONS.md` y `docs/UI.md`, que el instalador crea vacíos y completa el dev, con prioridad definida entre ellos y las specs.
 - Instalador que instala OpenSpec con versión fija, apaga su telemetría y no pisa archivos editados en el proyecto.

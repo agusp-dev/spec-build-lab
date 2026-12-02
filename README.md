@@ -28,8 +28,14 @@ Se instala por proyecto. El contenido de los archivos y las instrucciones están
 3. La primera vez, y cada vez que el instalador lo pida:
    - Abrí Codex en el proyecto y aceptá que es confiable.
    - En Codex, escribí `/hooks` y aprobá los hooks de spec-build-lab. Sin eso, Codex trabaja sin el guard.
-4. Completá la sección `## Project` de `AGENTS.md` con lo propio del proyecto: comandos, documentos clave y reglas que no se deducen leyendo el código.
-5. Revisá los cambios con `git status` y commitealos.
+4. Completá la sección `## Project` de `AGENTS.md` con lo propio del proyecto: comandos y reglas que no se deducen leyendo el código.
+5. Completá los documentos del proyecto que el instalador crea vacíos en `docs/`. Cada uno explica en un comentario qué va:
+   - `PRODUCT.md`: para qué existe el producto, sus usuarios y reglas de negocio.
+   - `CONVENTIONS.md`: el stack y cómo se escribe el código.
+   - `UI.md`: cómo se ve la interfaz. Si el proyecto no tiene, borralo; el instalador no lo vuelve a crear.
+
+   Al terminar cada uno, borrá su línea `sbl:sin-completar`. Mientras falte, los agentes te preguntan en lugar de suponer. El instalador nunca vuelve a tocar estos archivos.
+6. Revisá los cambios con `git status` y commitealos.
 
 **Si editaste un archivo del harness**, el instalador no lo pisa: muestra la diferencia y pregunta. Si respondés que no, deja la versión nueva al lado, como `<archivo>.sbl-new`. Combiná lo que quieras y borrá el `.sbl-new`. Para ajustes personales de Claude Code, usá `.claude/settings.local.json`, que el harness no toca.
 
@@ -76,6 +82,7 @@ Cuando un agente necesita algo de esta lista, te pasa el comando exacto para que
 ```
 harness/      archivos que se copian al proyecto, con la misma estructura
 skills/       skills propias; se instalan en .claude/skills/ y .agents/skills/
+starter/      documentos que se crean vacíos una sola vez (docs/) y completa el dev
 tests/        tests del guard, del estado y del instalador
 install.sh    instalador (la lógica está en install.mjs)
 package.json  versión del harness y comando de tests

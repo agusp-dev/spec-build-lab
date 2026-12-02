@@ -27,6 +27,11 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 - Al llegar a una casilla, frená y esperá, aunque una skill diga "seguí hasta terminar".
 - Un pedido concreto de cambio del humano reabre sólo lo afectado. Una pregunta o un comentario no son una aprobación.
 
+### Fuentes de verdad
+- `docs/PRODUCT.md`: para qué existe el producto y sus reglas de negocio. `openspec/specs/`: cómo se comporta hoy. `docs/CONVENTIONS.md`: cómo se escribe el código. `docs/UI.md`: cómo se ve.
+- Si se contradicen, vale este orden: `PRODUCT.md` > specs > `CONVENTIONS.md` y `UI.md` > código. Si el código no coincide con una spec, es un bug o un cambio sin documentar, no la nueva verdad.
+- Los documentos de `docs/` los escribe el humano: modificalos sólo con su aprobación explícita. Si uno tiene la línea `sbl:sin-completar`, no supongas su contenido: preguntá.
+
 ### Límites
 - Git (salvo lectura), dependencias, migraciones contra una base, producción y `.env` los maneja el humano. Si el guard bloquea un comando, pasale al humano el comando exacto.
 - Nunca escribas credenciales en archivos. Las pruebas usan sólo la base local.

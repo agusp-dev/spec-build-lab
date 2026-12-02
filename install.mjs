@@ -26,6 +26,14 @@ const MANIFEST = '.sbl/manifest.json';
 // Codex pide aprobar los hooks otra vez sólo si cambia este archivo; si cambian
 // los scripts que llama, la aprobación sigue valiendo (probado en Codex 0.169).
 const CODEX_HOOKS = '.codex/hooks.json';
+// Documentos del proyecto: el instalador los crea vacíos, con un comentario que
+// explica qué va, y nunca los vuelve a tocar. Los completa el humano.
+const PENDING_MARK = 'sbl:sin-completar';
+const PROJECT_DOCS = {
+  'docs/PRODUCT.md': 'para qué existe el producto, sus usuarios y reglas de negocio',
+  'docs/CONVENTIONS.md': 'el stack y cómo se escribe el código',
+  'docs/UI.md': 'cómo se ve la interfaz (si el proyecto no tiene, borralo)',
+};
 
 const repo = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -149,6 +157,18 @@ function plannedFiles() {
     files.push({ dest: join('.agents', 'skills', rel), content });
   }
   return files;
+}
+
+// Crea cada documento una sola vez: si el humano lo borró (por ejemplo, UI.md en
+// un proyecto sin interfaz), no lo vuelve a crear. `done` sale del manifest.
+function installProjectDocs(done) {
+  const created = [];
+  for (const rel of Object.keys(PROJECT_DOCS)) {
+    if (done.includes(rel) || existsSync(join(project, rel))) continue;
+    write(rel, readFileSync(join(repo, 'starter', rel), 'utf8'));
+    created.push(rel);
+  }
+  return created;
 }
 
 function showDiff(current, next, label) {
@@ -281,6 +301,8 @@ async function main() {
   manifest.agentsBlock = await installAgents(previous, existedBefore, report);
   installClaude(report);
   if (!skipOpenspec) ensureGitignore(report);
+  const createdDocs = installProjectDocs(previous.docs ?? []);
+  manifest.docs = Object.keys(PROJECT_DOCS).filter((rel) => (previous.docs ?? []).includes(rel) || existsSync(join(project, rel)));
   write(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 
   const configProblem = checkOpenspecConfig();
@@ -297,6 +319,10 @@ async function main() {
     say('\nEstos archivos tienen cambios tuyos y no los reemplacé. La versión del harness quedó al lado, como .sbl-new; combiná lo que quieras y borrá el .sbl-new:');
     for (const rel of report.kept) say(`  · ${rel}`);
   }
+  if (createdDocs.length) {
+    say('\nDocumentos del proyecto creados vacíos. Los completás vos; cada uno explica en su comentario qué va:');
+    for (const rel of createdDocs) say(`  · ${rel}: ${PROJECT_DOCS[rel]}`);
+  }
   if (configProblem) say(`\nAtención: ${configProblem}.`);
 
   say('\nQué tenés que hacer ahora:');
@@ -306,6 +332,10 @@ async function main() {
     say(`  ${step++}. En Codex, escribí /hooks y aprobá los hooks de spec-build-lab. Sin eso, Codex trabaja sin el guard.`);
   }
   if (first) say(`  ${step++}. Completá la sección "## Project" de AGENTS.md con lo propio del proyecto.`);
+  const pendingDocs = Object.keys(PROJECT_DOCS).filter((rel) => read(join(project, rel))?.includes(PENDING_MARK));
+  if (pendingDocs.length) {
+    say(`  ${step++}. Completá ${pendingDocs.join(', ')} y borrá en cada uno la línea "${PENDING_MARK}". Mientras falten, los agentes te preguntan en lugar de suponer.`);
+  }
   say(`  ${step++}. Revisá los cambios con git status y commitealos cuando quieras.`);
 }
 

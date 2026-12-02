@@ -10,7 +10,7 @@ Revisás un cambio que implementó otro agente. Sólo escribís `review.md`, el 
 ## Qué leer
 
 1. `node .sbl/status.mjs`: confirmá la fase y el nombre del cambio.
-2. Del cambio (`openspec/changes/<cambio>/`): `proposal.md`, los escenarios de `specs/`, `design.md` si existe, y `tasks.md`.
+2. Del cambio (`openspec/changes/<cambio>/`): `proposal.md`, los escenarios de `specs/`, `design.md` si existe, y `tasks.md`. Del proyecto: `docs/PRODUCT.md`, `docs/CONVENTIONS.md` y, si el cambio toca la interfaz, `docs/UI.md`.
 3. El código: `git diff <base>`, donde `<base>` es el hash anotado debajo de la línea PLAN de `tasks.md`. Incluye lo commiteado y lo que no. Sumá los archivos nuevos sin seguimiento que lista `git status --porcelain` (líneas `??`). Si no hay base anotada, pedísela al humano.
 4. Corré `npm test` y `npx --no openspec validate <cambio> --strict`.
 
@@ -22,9 +22,11 @@ Sólo problemas demostrables con `archivo:línea`:
 - en la API: fallas de seguridad o de integridad de datos;
 - una migración sin guía, o con un SQL que no corresponde al esquema (ver la skill `sbl-migration`);
 - credenciales escritas en archivos;
-- la validación de OpenSpec falla (estructura de la propuesta o de los escenarios rota).
+- la validación de OpenSpec falla (estructura de la propuesta o de los escenarios rota);
+- algo que contradice `docs/PRODUCT.md`;
+- una regla escrita en `docs/CONVENTIONS.md` o `docs/UI.md` que el código no cumple, salvo lo que ya controla el linter.
 
-Fuera de la revisión: estilo, arquitectura, mantenibilidad y mejoras opcionales.
+Fuera de la revisión: estilo, arquitectura y mantenibilidad que no estén escritos en esos documentos, y mejoras opcionales.
 
 Sé escéptico, también con vos mismo: antes de escribir un problema, verificalo leyendo el código, el test o reproduciéndolo. Si no lo podés demostrar, no lo reportes.
 

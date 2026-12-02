@@ -296,6 +296,13 @@ export function report(projectRoot) {
     lines.push(`Ojo: hay ${active.length} cambios abiertos y la regla es uno a la vez. Cerrá o archivá los que sobran.`);
   }
 
+  // Documentos del proyecto que el humano todavía no completó.
+  const pendingDocs = ['docs/PRODUCT.md', 'docs/CONVENTIONS.md', 'docs/UI.md']
+    .filter((rel) => existsSync(join(projectRoot, rel)) && readFileSync(join(projectRoot, rel), 'utf8').includes('sbl:sin-completar'));
+  if (pendingDocs.length) {
+    lines.push(`Ojo: falta completar ${pendingDocs.join(', ')}. Los escribe el humano; mientras tanto, el agente pregunta en lugar de suponer su contenido.`);
+  }
+
   const git = gitInfo(projectRoot);
   // Cada cambio va en su rama, con el mismo nombre que su carpeta en OpenSpec.
   if (git && active.length === 1 && git.branch !== active[0]) {

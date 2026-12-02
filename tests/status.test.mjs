@@ -204,6 +204,15 @@ test('rama con el nombre del cambio: no avisa', () => {
   assert.match(out, /Git: rama turnos/);
 });
 
+test('documentos del proyecto sin completar: avisa cuáles faltan', () => {
+  const out = status(project({
+    'docs/PRODUCT.md': '# Producto\n\n<!-- sbl:sin-completar: borrá esta línea. -->\n',
+    'docs/CONVENTIONS.md': '# Convenciones\n\nkebab-case.\n',
+  }));
+  assert.match(out, /falta completar docs\/PRODUCT\.md\. Los escribe el humano/);
+  assert.doesNotMatch(out, /CONVENTIONS\.md/);
+});
+
 test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
   const out = status(project({ ...planned, 'openspec/changes/otro/proposal.md': '# Otro' }));
   assert.match(out, /hay 2 cambios abiertos/);

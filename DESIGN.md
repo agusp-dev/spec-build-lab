@@ -134,6 +134,23 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 - **Los agentes usan `npx --no openspec …`.** Las skills de OpenSpec llaman a `openspec` a secas, y eso no funciona en el sandbox de Codex. Una regla en `AGENTS.md` lo corrige y el guard bloquea `npx` sin `--no`.
 - **El humano puede escribir `npx openspec`.** Si npm ofrece instalar algo, responde **n**: existe un paquete ajeno llamado `openspec`.
 
+### Fuentes de verdad del proyecto
+
+OpenSpec cubre cómo se comporta el sistema (`openspec/specs/`), pero no para qué existe ni cómo se escribe o se ve. Eso no se deduce del código, así que el harness define tres documentos con nombre fijo, que escribe el humano:
+
+| Documento | Qué responde | Lo leen |
+|---|---|---|
+| `docs/PRODUCT.md` | Para qué existe el producto, usuarios, reglas de negocio y límites | Análisis y revisión |
+| `docs/CONVENTIONS.md` | Stack y cómo se escribe el código | Diseño, implementación y revisión |
+| `docs/UI.md` | Sistema visual; se borra si no hay interfaz | Análisis, implementación y revisión, cuando el cambio toca la interfaz |
+
+- Prioridad ante una contradicción: `PRODUCT.md` > specs > `CONVENTIONS.md` y `UI.md` > código.
+- El instalador los crea una sola vez, vacíos y con un comentario que explica qué va, y nunca más los toca. El manifest recuerda cuáles creó para no recrear uno borrado.
+- Mientras tengan la línea `sbl:sin-completar`, `status.mjs` y el instalador lo avisan, y los agentes preguntan en lugar de suponer.
+- Sin `PLATFORM.md` ni `DECISIONS.md`: las specs describen lo vigente y cada cambio archivado guarda su propuesta y su diseño.
+- El stack va como sección de `CONVENTIONS.md`, no en un documento aparte: las versiones están en `package.json`, y para qué se usa cada pieza es parte de cómo se escribe el código.
+- Las convenciones no describen funcionalidades: si una regla dice qué hace una funcionalidad, es una spec.
+
 ### Ediciones locales del harness
 
 - No hay archivos bloqueados.
