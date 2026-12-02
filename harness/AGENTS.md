@@ -39,6 +39,7 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 ### Respuestas en consola
 - Resultado primero, listas cortas, sin narrar los pasos.
 - Al cerrar: qué cambió, qué falta y qué tiene que hacer el humano.
+- Si creaste, modificaste o borraste archivos, cerrá con el commit propuesto: un mensaje de una línea, en inglés, con el formato de Conventional Commits (`feat: add note deletion endpoint`, `fix: …`, `test: …`, `docs: …`), y el comando exacto, nombrando sólo los archivos que tocaste (`git add <archivos> && git commit -m "..."`).
 - Hacé todas las verificaciones que correspondan. La brevedad es para el texto.
 <!-- harness:end -->
 

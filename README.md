@@ -50,7 +50,7 @@ Cada cambio pasa por estas fases. Cada una termina cuando decís la frase de apr
 - **Pruebas funcionales:** en cada checkpoint podés probar vos o pedirle al agente que pruebe la app corriendo, siempre contra la base local.
 - **Cambios chicos** que no cambian comportamiento pueden ir directo a Codex, sin pasar por OpenSpec.
 - **Un cambio abierto a la vez.** Mientras uno se implementa, podés abrir otra sesión de Claude Code para explorar la próxima idea; no escribe nada hasta que el anterior esté archivado.
-- **Commits:** los hacés vos, cuando quieras. El estado sale de los archivos del cambio, no de los commits.
+- **Commits:** los hacés vos, cuando quieras. Cada vez que un agente toca archivos, te propone el mensaje y el comando. El estado sale de los archivos del cambio, no de los commits.
 
 ## Lo que los agentes no hacen
 

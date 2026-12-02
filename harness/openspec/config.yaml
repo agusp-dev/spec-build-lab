@@ -33,7 +33,7 @@ operations:
       - 'Si la línea PLAN no está tildada, no implementes y avisale al humano.'
       - 'Implementá un solo grupo por vez, el primero con el CHECKPOINT sin tildar.'
       - 'Al terminar las tareas del grupo, corré "npm test" hasta que dé verde y frená. No tildes el CHECKPOINT ni empieces el grupo siguiente.'
-      - 'Al frenar, entregá: qué hiciste, el resultado de los tests, qué escenarios cubren los tests y cuáles no y, si el grupo lleva prueba humana, un "Cómo probarlo" de 3 a 5 pasos.'
+      - 'Al frenar, entregá: qué hiciste, el resultado de los tests, qué escenarios cubren los tests y cuáles no, si el grupo lleva prueba humana un "Cómo probarlo" de 3 a 5 pasos, y el commit propuesto. Si después corregís algo del grupo, proponé el commit de esa corrección.'
       - 'Si el humano te pide la prueba funcional, levantá la app con su aprobación, probá la API con requests y la web con Playwright MCP (navegador aislado), siempre contra la base local y con cuentas de prueba cuya contraseña te pasa por consola. Al terminar, apagá la app.'
       - 'Cuando el humano diga "CP N aprobado" (o "correcciones aprobadas"), tildá ese CHECKPOINT, anotá debajo lo que haga falta y seguí con el grupo siguiente.'
       - 'Si hace falta una dependencia nueva, proponé la librería y el comando exacto, y esperá a que el humano la instale.'
