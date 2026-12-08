@@ -27,7 +27,7 @@
 //
 // Nunca falla: si algo sale mal, igual imprime la línea de hooks activos y el error.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -245,13 +245,17 @@ function listChanges(changesDir) {
     .sort();
 }
 
+// OpenSpec nombra las carpetas archivadas AAAA-MM-DD-<cambio>, así que el orden
+// por nombre es el de archivo. La fecha de modificación no sirve: el archivo
+// mueve la carpeta sin cambiarla y un clone o un checkout la reescriben.
 function lastArchived(changesDir) {
   const dir = join(changesDir, 'archive');
   if (!existsSync(dir)) return null;
   const names = readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name)
-    .sort((a, b) => statSync(join(dir, b)).mtimeMs - statSync(join(dir, a)).mtimeMs);
+    .sort()
+    .reverse();
   return names[0] ?? null;
 }
 
@@ -267,12 +271,13 @@ function gitInfo(cwd) {
   }
 }
 
+// Devuelve las líneas del estado y los cambios abiertos.
 export function report(projectRoot) {
   const lines = [];
   const changesDir = join(projectRoot, 'openspec', 'changes');
   if (!existsSync(join(projectRoot, 'openspec'))) {
     lines.push('OpenSpec no está inicializado en este proyecto. Corré el install.sh de spec-build-lab.');
-    return lines;
+    return { lines, active: [] };
   }
 
   const active = listChanges(changesDir);
@@ -309,13 +314,14 @@ export function report(projectRoot) {
     lines.push(`Ojo: estás en la rama ${git.branch || '(sin rama)'}. El cambio va en su propia rama: \`git switch -c ${active[0]}\` (lo que no commiteaste pasa a la rama nueva), o \`git switch ${active[0]}\` si ya existe.`);
   }
   if (git) lines.push(git.line);
-  return lines;
+  return { lines, active };
 }
 
 function main() {
   let lines;
+  let active = null;
   try {
-    lines = report(root);
+    ({ lines, active } = report(root));
   } catch (err) {
     lines = [`No pude leer el estado del cambio: ${err.message}`];
   }
@@ -325,7 +331,11 @@ function main() {
     out.push(...lines.map((l) => (l ? `  ${l}` : l)));
     out.push('');
     out.push('Para el agente: en tu primer mensaje, mostrale al humano la fase y el siguiente paso.');
-    out.push('Si el pedido no es sobre el cambio abierto, sólo explorá: no escribas nada hasta que ese cambio esté archivado.');
+    // Sin cambios abiertos no hay nada que proteger. Si no se pudo leer el
+    // estado, se avisa igual.
+    if (active === null || active.length) {
+      out.push('Si el pedido no es sobre el cambio abierto, sólo explorá: no escribas nada hasta que ese cambio esté archivado.');
+    }
     // Codex rechaza la salida de SessionStart si no es JSON válido (un texto que
     // empieza con "[" lo intenta leer como JSON). Claude Code acepta el mismo formato.
     const context = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: out.join('\n') } };

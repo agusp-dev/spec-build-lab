@@ -13,7 +13,7 @@
 //   base de datos  nada de prisma migrate/db/studio ni clientes de Postgres.
 //   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*.
 //   dependencias   nada de install/add/remove/update; npx sólo con --no.
-//   .git           no se toca fuera de git.
+//   .git           no se escribe fuera de git; leerlo está permitido.
 //   control        .sbl/, .codex/ y .claude/settings*.json no se escriben: los
 //                  hooks siguen aprobados aunque cambie el guard, así que el
 //                  agente no puede tocar los archivos que lo controlan.
@@ -24,7 +24,7 @@
 // falla al analizar, bloquea.
 
 import { readFileSync, existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
 const HINT = 'Si hace falta, pasale al humano el comando exacto para que lo ejecute él.';
@@ -35,25 +35,34 @@ const deny = (reason) => denies.push(reason);
 // ---------------------------------------------------------------- comandos
 
 // Separa un comando de shell en segmentos, uno por comando simple. Corta en
-// ; & | ( ), saltos de línea y sustituciones $( ) y ` `. Cada segmento tiene
-// sus palabras sin comillas (w), los destinos de redirecciones (r) y los
-// cuerpos de sus heredocs (docs). Saltea comentarios. El texto entre comillas que sigue a una
-// sustitución sale con ":" adelante, porque no es un comando.
+// ; & | ( ) y saltos de línea. Cada segmento tiene sus palabras sin comillas
+// (w), los destinos de redirecciones (r) y los cuerpos de sus heredocs (docs).
+// Saltea comentarios. Una sustitución $( ) o ` ` sale como segmento aparte y
+// el comando que la contiene sigue donde estaba: en `rm "$(pwd)/.git/x"` el
+// segmento de rm tiene la palabra "/.git/x".
 function splitCommands(src) {
   const segs = [];
   const stack = [];
   const heredocs = [];
-  let w = [], r = [], docs = [], cur = '', has = false, q = '', cont = false, redir = false, piped = false;
+  let w = [], r = [], docs = [], cur = '', has = false, q = '', redir = false, piped = false;
   const endWord = () => {
     if (has || cur !== '') (redir ? r : w).push(cur);
     cur = ''; has = false; redir = false;
   };
   const endSeg = () => {
     endWord();
-    if (w.length || r.length || docs.length) segs.push({ w: cont ? [':', ...w] : w, r, docs, piped });
-    w = []; r = []; docs = []; cont = false; piped = false;
+    if (w.length || r.length || docs.length) segs.push({ w, r, docs, piped });
+    w = []; r = []; docs = []; piped = false;
   };
-  const close = () => { endSeg(); q = stack.pop().q; cont = q === '"'; };
+  const open = (bt) => {
+    stack.push({ bt, w, r, docs, cur, q, redir, piped });
+    w = []; r = []; docs = []; cur = ''; has = false; q = ''; redir = false; piped = false;
+  };
+  const close = () => {
+    endSeg();
+    ({ w, r, docs, cur, q, redir, piped } = stack.pop());
+    has = true;
+  };
 
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -64,10 +73,10 @@ function splitCommands(src) {
     }
     if (c === '`') {
       if (stack.at(-1)?.bt) close();
-      else { endSeg(); stack.push({ q, bt: true }); q = ''; }
+      else open(true);
       continue;
     }
-    if (c === '$' && src[i + 1] === '(') { endSeg(); stack.push({ q, bt: false }); q = ''; i++; continue; }
+    if (c === '$' && src[i + 1] === '(') { open(false); i++; continue; }
     if (q === '"') { if (c === '"') q = ''; else cur += c; continue; }
     if (c === "'" || c === '"') { q = c; has = true; continue; }
     if (c === '#' && cur === '' && !has) {
@@ -113,6 +122,7 @@ function splitCommands(src) {
     if (c === ' ' || c === '\t') { if (has || cur !== '') endWord(); continue; }
     cur += c;
   }
+  while (stack.length) close();
   endSeg();
   return segs;
 }
@@ -137,18 +147,15 @@ function checkCommand(src, ctx) {
 
 // `from`: el segmento que le pasa su salida por un pipe, si lo hay.
 function checkSegment(seg, ctx, from = null) {
-  const isGit = base(seg.w[programIndex(seg.w)] ?? '') === 'git';
-  for (const word of [...seg.w, ...seg.r]) {
-    if (isEnvPath(word)) envAccess();
-    if (!isGit && isGitPath(word)) deny('No se toca la carpeta .git: git lo maneja el humano.');
-  }
-  if (seg.w[0] !== ':' && writesControl(seg)) deny(CONTROL_MSG);
-  if (seg.w[0] !== ':') checkWords(seg.w, ctx);
+  for (const word of [...seg.w, ...seg.r]) if (isEnvPath(word)) envAccess();
+  if (writesPath(seg, isGitPath, ctx)) deny(GIT_MSG);
+  if (writesPath(seg, isControlPath, ctx)) deny(CONTROL_MSG);
+  checkWords(seg.w, ctx);
   // Un shell sin -c lee los comandos de su entrada: un heredoc (bash <<'SH'),
   // un here-string (bash <<< "...") o un archivo redirigido. Se revisan como
   // comandos; un nombre de archivo revisado así no bloquea nada.
   const shell = /^(bash|sh|zsh|dash)$/.test(base(seg.w[programIndex(seg.w)] ?? ''));
-  if (shell && seg.w[0] !== ':' && !seg.w.some((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) {
+  if (shell && !seg.w.some((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))) {
     seg.docs.forEach((d) => checkCommand(d.body.join('\n'), ctx));
     seg.r.forEach((src) => checkCommand(src, ctx));
     // cat <<'EOF' | bash, echo "..." | sh
@@ -359,7 +366,7 @@ function checkScript(name, dir, ctx) {
   if (!pkg) return;
   const scripts = pkg.json.scripts ?? {};
   for (const n of [`pre${name}`, name, `post${name}`]) {
-    if (typeof scripts[n] === 'string') checkCommand(scripts[n], { cwd: pkg.dir, depth: (ctx.depth ?? 0) + 1 });
+    if (typeof scripts[n] === 'string') checkCommand(scripts[n], { cwd: pkg.dir, start: pkg.dir, depth: (ctx.depth ?? 0) + 1 });
   }
 }
 
@@ -380,16 +387,32 @@ const isEnvPath = (p) => /(^|[/=:])\.env([.*][\w.*-]*)?$/.test(p) && !/\.env\.(e
 // en el proyecto y en las carpetas de configuración del usuario.
 const isControlPath = (p) => /(^|\/)\.(sbl|codex)(\/|$)/.test(p) || /(^|\/)\.claude\/settings(\.local)?\.json$/.test(p);
 const CONTROL_MSG = 'Los archivos de control del harness (.sbl/, .codex/, .claude/settings*.json) los cambia sólo el humano. Proponé el cambio exacto para que lo haga él.';
+const GIT_MSG = 'No se escribe dentro de .git: git lo maneja el humano.';
 const WRITERS = new Set(['cp', 'mv', 'rm', 'rmdir', 'unlink', 'tee', 'touch', 'truncate', 'ln', 'chmod', 'chown', 'install', 'dd', 'mkdir', 'rsync', 'shred']);
 
-// Un comando escribe en un archivo de control si lo redirige ahí, si es un
-// programa que escribe archivos y lo nombra, o si es sed/perl con -i.
-function writesControl(seg) {
-  if (seg.r.some(isControlPath)) return true;
-  if (!seg.w.some(isControlPath)) return false;
-  const prog = base(seg.w[programIndex(seg.w)] ?? '');
+// Un programa escribe archivos si está en WRITERS, si es sed/perl con -i o si
+// es find con -delete o con -exec de uno de ellos.
+function writesFiles(words) {
+  const args = words.slice(programIndex(words));
+  const prog = base(args[0] ?? '');
   if (WRITERS.has(prog)) return true;
-  return (prog === 'sed' || prog === 'perl') && seg.w.some((w) => /^-[A-Za-z]*i|^--in-place/.test(w));
+  if (prog === 'sed' || prog === 'perl') return args.some((a) => /^-[A-Za-z]*i|^--in-place/.test(a));
+  if (prog === 'find') {
+    return args.some((a, j) => a === '-delete' || (/^-(exec|execdir|ok|okdir)$/.test(a) && writesFiles(args.slice(j + 1))));
+  }
+  return false;
+}
+
+// Un comando escribe en una ruta que cumple `match` si la redirige ahí o si es
+// un programa que escribe archivos y la nombra. Después de un `cd`, cada ruta
+// se mira también desde la carpeta donde arrancó el comando: `cd .git && rm
+// HEAD` nombra .git/HEAD.
+function writesPath(seg, match, ctx) {
+  const moved = ctx.cwd !== (ctx.start ?? ctx.cwd);
+  const hits = (word) =>
+    match(word) || (moved && !/^(-|\d+$)/.test(word) && match(relative(ctx.start, resolve(ctx.cwd, word))));
+  if (seg.r.some(hits)) return true;
+  return writesFiles(seg.w) && seg.w.slice(programIndex(seg.w) + 1).some(hits);
 }
 
 function envAccess() {
@@ -402,7 +425,7 @@ function envAccess() {
 
 function checkFile(path, write) {
   if (!path) return;
-  if (write && isGitPath(path)) deny('No se escribe dentro de .git: git lo maneja el humano.');
+  if (write && isGitPath(path)) deny(GIT_MSG);
   if (write && isControlPath(path)) deny(CONTROL_MSG);
   if (isEnvPath(path)) envAccess();
 }
@@ -417,7 +440,8 @@ function main() {
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const tool = input.tool_name ?? '';
   const ti = input.tool_input ?? {};
-  const ctx = { cwd: input.cwd || process.cwd(), depth: 0 };
+  const cwd = input.cwd || process.cwd();
+  const ctx = { cwd, start: cwd, depth: 0 };
   if (tool === 'Bash') {
     const command = String(ti.command ?? '');
     checkCommand(command, ctx);

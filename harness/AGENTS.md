@@ -9,7 +9,7 @@ Este proyecto trabaja con OpenSpec y el harness spec-build-lab. Acá va sólo lo
 
 ### Ciclo
 - Analizar y planificar: Claude Code. Implementar: Codex, un checkpoint por vez. Revisar y archivar: Claude Code, en una sesión nueva.
-- Hay un solo cambio abierto a la vez. Si el pedido no es sobre ese cambio, sólo explorá: no escribas archivos hasta que esté archivado.
+- Hay un solo cambio abierto a la vez. Si hay uno y el pedido no es sobre él, sólo explorá: no escribas archivos hasta que esté archivado.
 - Un cambio chico que no cambia comportamiento va directo a implementar, sin cambio de OpenSpec, si el humano lo pide.
 - Usá `npx --no openspec …`. Las skills de OpenSpec escriben `openspec` a secas, y eso acá no funciona.
 

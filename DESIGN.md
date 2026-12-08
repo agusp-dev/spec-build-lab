@@ -153,11 +153,11 @@ OpenSpec cubre cómo se comporta el sistema (`openspec/specs/`), pero no para qu
 
 ### Ediciones locales del harness
 
-- No hay archivos bloqueados.
+- El instalador no bloquea archivos: el humano puede editar cualquiera, también los de control (los agentes no, ver §4).
 - `AGENTS.md` tiene un bloque del harness entre los marcadores `<!-- harness:start -->` y `<!-- harness:end -->`, que se reemplaza al actualizar, y una sección `## Project` que nunca se pisa.
 - `install.sh` guarda hashes de los archivos del harness en `.sbl/manifest.json`. Si encuentra uno editado localmente (o un archivo propio que ya existía), no lo pisa en silencio: muestra la diferencia y pregunta. Si no se reemplaza, la versión del harness queda al lado como `<archivo>.sbl-new`.
 - Se corre desde la raíz del repositorio del proyecto. Si cambia `.codex/hooks.json`, avisa que hay que volver a aprobar los hooks en Codex. También valida `openspec/config.yaml` con el mismo lector de YAML que usa OpenSpec y agrega `node_modules/` a `.gitignore` si falta.
-- Las mejoras al harness se hacen en este repo, agregado con `/add-dir` desde la misma sesión.
+- Las mejoras al harness se hacen en una sesión abierta en este repo. Desde la sesión de un proyecto, el guard no deja escribir en ningún `.sbl/`, `.codex/` ni `.claude/settings*.json`, tampoco en los de este repo: si no, un agente podría debilitar el guard fuente y el instalador lo copiaría a todos los proyectos.
 
 ### Versiones del harness
 

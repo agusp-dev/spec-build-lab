@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -62,6 +62,17 @@ test('sin cambios abiertos sugiere explorar y muestra el último cerrado', () =>
   const out = status(root);
   assert.match(out, /No hay ningún cambio abierto/);
   assert.match(out, /Último cerrado: 2026-11-20-login/);
+});
+
+test('el último cerrado sale de la fecha del nombre, no de la fecha de modificación', () => {
+  const root = project({
+    'openspec/changes/archive/2026-11-20-login/proposal.md': '# Login',
+    'openspec/changes/archive/2026-11-25-turnos/proposal.md': '# Turnos',
+  });
+  // Como después de un clone: la carpeta más vieja quedó modificada después.
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(root, 'openspec/changes/archive/2026-11-20-login'), later, later);
+  assert.match(status(root), /Último cerrado: 2026-11-25-turnos/);
 });
 
 test('analizando: sólo existe la carpeta del cambio', () => {
@@ -224,10 +235,17 @@ test('modo sesión: incluye la línea que prueba que los hooks corren', () => {
   assert.match(out, /sólo explorá/);
 });
 
+test('modo sesión sin cambios abiertos: no le pide al agente que sólo explore', () => {
+  const out = session(project({}));
+  assert.match(out, /No hay ningún cambio abierto/);
+  assert.doesNotMatch(out, /sólo explorá/);
+});
+
 test('si algo falla, igual imprime la línea de hooks activos', () => {
   const root = project(planned);
   mkdirSync(join(root, C, 'tasks.md'));
   const out = session(root);
   assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
   assert.match(out, /No pude leer el estado/);
+  assert.match(out, /sólo explorá/);
 });
