@@ -14,7 +14,7 @@ Este proyecto trabaja con OpenSpec y el harness spec-build-lab. Acá va sólo lo
 - Usá `npx --no openspec …`. Las skills de OpenSpec escriben `openspec` a secas, y eso acá no funciona.
 
 ### Aprobaciones
-Cada fase termina en una casilla que se tilda sólo cuando el humano dice la frase:
+Cada fase termina en una casilla que se tilda sólo cuando el humano dice la frase. La última frase no aprueba nada: inicia el pase a producción.
 
 | Frase | Casilla |
 |---|---|
@@ -23,6 +23,7 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 | "CP N aprobado" | `CHECKPOINT N` del grupo |
 | "correcciones aprobadas" | `CHECKPOINT C` del grupo Correcciones |
 | "revisión aprobada" | `REVISIÓN`, en `review.md` |
+| "prepará el pase a producción" (o "el pasaje") | Ninguna: seguí la skill `sbl-release` |
 
 - Al llegar a una casilla, frená y esperá, aunque una skill diga "seguí hasta terminar".
 - Un pedido concreto de cambio del humano reabre sólo lo afectado. Una pregunta o un comentario no son una aprobación.

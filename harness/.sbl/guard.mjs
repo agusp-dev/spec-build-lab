@@ -9,9 +9,12 @@
 //   node .sbl/guard.mjs codex     desde .codex/hooks.json
 //
 // Reglas (DESIGN.md §4):
-//   git y gh       sólo lectura.
+//   git y gh       sólo lectura (git ls-remote lee el remoto sin escribir en
+//                  .git). npm version sólo con --no-git-tag-version: sin eso
+//                  commitea y crea el tag.
 //   base de datos  nada de prisma migrate/db/studio ni clientes de Postgres.
-//   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*.
+//   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*,
+//                  release y release:* (crean el PR del pase).
 //   dependencias   nada de install/add/remove/update; npx sólo con --no.
 //   .git           no se escribe fuera de git; leerlo está permitido.
 //   control        .sbl/, .codex/ y .claude/settings*.json no se escriben: los
@@ -231,7 +234,7 @@ function checkWords(words, ctx) {
 // ---------------------------------------------------------------- git y gh
 
 const GIT_READ = new Set([
-  'status', 'diff', 'log', 'show', 'blame', 'annotate', 'merge-base', 'rev-parse', 'rev-list',
+  'status', 'diff', 'log', 'show', 'blame', 'annotate', 'merge-base', 'rev-parse', 'rev-list', 'ls-remote',
   'ls-files', 'ls-tree', 'cat-file', 'describe', 'shortlog', 'grep', 'name-rev', 'for-each-ref',
   'show-ref', 'check-ignore', 'range-diff', 'whatchanged', 'version', 'help',
 ]);
@@ -252,6 +255,10 @@ function checkGit(args) {
   if (sub === undefined) return;
   if (rest.some((a) => /^--output(=|$)/.test(a) || a === '--open-files-in-pager' || (sub === 'grep' && /^-O/.test(a)))) {
     return deny(`\`git ${sub}\` con esa opción escribe archivos o abre programas.`);
+  }
+  // ls-remote ejecuta el programa que le pasen con --upload-pack.
+  if (sub === 'ls-remote' && rest.some((a) => /^(-u|--upload-pack)/.test(a))) {
+    return deny('`git ls-remote` con `--upload-pack` ejecuta un programa. Usá `git ls-remote origin …` sin esa opción.');
   }
   const only = (allowed) => rest.every((a) => allowed.includes(a));
   if (GIT_READ.has(sub)) return;
@@ -318,6 +325,15 @@ function checkNpm(args, ctx) {
   if (NPM_INSTALL.has(sub)) return deny(INSTALL_MSG);
   if (NPM_REGISTRY.has(sub)) return deny(`\`npm ${sub}\` actúa sobre el registro de npm. Lo hace el humano.`);
   if (sub === 'exec' || sub === 'x') return checkNpx(rest, ctx, 'npm exec');
+  // Sin argumentos sólo muestra las versiones. Con uno, cambia la versión,
+  // corre preversion/version/postversion y, salvo --no-git-tag-version,
+  // commitea y crea el tag.
+  if (sub === 'version' && rest.some((a) => !a.startsWith('-'))) {
+    if (!args.some((a) => a === '--no-git-tag-version' || a === '--git-tag-version=false')) {
+      return deny('`npm version` sin `--no-git-tag-version` commitea y crea el tag. Usá `npm version X.Y.Z --no-git-tag-version`: el commit y el tag los hace el humano.');
+    }
+    return checkScript('version', dir, ctx);
+  }
   if (['test', 't', 'tst', 'start', 'stop', 'restart'].includes(sub)) {
     return checkScript({ t: 'test', tst: 'test' }[sub] ?? sub, dir, ctx);
   }
@@ -329,6 +345,7 @@ function checkOtherPm(name, args, ctx) {
   if (name === 'yarn' && sub === undefined) return deny(INSTALL_MSG);
   if (['install', 'i', 'add', 'remove', 'rm', 'uninstall', 'un', 'update', 'up', 'upgrade', 'link', 'unlink', 'import', 'prune', 'dedupe', 'ci'].includes(sub)) return deny(INSTALL_MSG);
   if (['dlx', 'x', 'create', 'init'].includes(sub)) return deny(`\`${name} ${sub}\` descarga paquetes. Lo hace el humano.`);
+  if (sub === 'version') return deny(`\`${name} version\` puede commitear y crear el tag. Usá \`npm version X.Y.Z --no-git-tag-version\`.`);
   if (sub === 'run') return checkScript(firstPositional(args.slice(args.indexOf('run') + 1)), ctx.cwd, ctx);
 }
 
@@ -350,16 +367,17 @@ function checkNpx(args, ctx, label) {
   if (i < args.length) checkWords(args.slice(i), ctx);
 }
 
-// Scripts de package.json: el nombre no puede sonar a producción, migraciones
-// o base de datos, y su contenido se revisa con las mismas reglas. `test` y
-// `test:*` quedan exentos: son el comando aprobado y pueden usar la base
-// descartable.
-const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)/i;
+// Scripts de package.json: el nombre no puede sonar a producción, migraciones,
+// base de datos o publicación de una versión, y su contenido se revisa con las
+// mismas reglas. `test` y `test:*` quedan exentos: son el comando aprobado y
+// pueden usar la base descartable. `release` y `release:*` crean el PR del pase
+// desde un script de node, que el guard no puede leer.
+const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)|^release(:|$)/i;
 
 function checkScript(name, dir, ctx) {
   if (!name || /^test(:|$)/.test(name)) return;
   if (RISKY_SCRIPT.test(name)) {
-    return deny(`El script \`${name}\` toca producción, migraciones o la base de datos. Lo ejecuta el humano.`);
+    return deny(`El script \`${name}\` toca producción, migraciones, la base de datos o el pase a producción. Lo ejecuta el humano.`);
   }
   if ((ctx.depth ?? 0) > 5) return;
   const pkg = findPackageJson(dir);
