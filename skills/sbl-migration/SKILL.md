@@ -41,5 +41,5 @@ Pasos, en este orden:
 ## Entrega y revisión
 
 - En el checkpoint que migra, copiá la guía de **Dev** completa en tu entrega, antes de las demás pruebas.
-- La guía de **Producción** queda en el cambio archivado para el pase.
+- La guía de **Producción** queda en el cambio archivado. La skill `sbl-release` la copia completa en el to-do del pase, con lo que cite de otras secciones, y frena el pase si una migración nueva no aparece nombrada en la guía de algún cambio.
 - Una migración sin guía, o con un SQL que no corresponde al esquema, es un problema de severidad alta en la revisión.

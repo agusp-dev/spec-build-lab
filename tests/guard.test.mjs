@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,7 +25,13 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
     'db:reset': 'prisma migrate reset',
     'prod:estado': 'node scripts/estado.js',
     'aplicar-migraciones': 'node scripts/aplicar.js',
+    'release:pr': 'node scripts/release/createReleasePr.js',
   },
+}));
+// Un paquete cuyo postversion pushea: `npm version` corre ese script.
+mkdirSync(join(project, 'pushes'));
+writeFileSync(join(project, 'pushes', 'package.json'), JSON.stringify({
+  scripts: { postversion: 'git push --follow-tags' },
 }));
 
 function decide(agent, tool, toolInput) {
@@ -104,6 +110,25 @@ const cases = [
   ['deny', ...bash('gh pr create --fill')],
   ['deny', ...bash('gh pr merge 12')],
   ['deny', ...bash('gh api repos/x/y/issues -f title=t')],
+  ['allow', ...bash('gh release view v0.2.0')],
+  ['allow', ...bash('gh run list --branch main --limit 3')],
+  // Lo que usa la preparación del pase: lee el remoto sin escribir en .git.
+  ['allow', ...bash('git ls-remote origin refs/heads/develop refs/heads/main')],
+  ['allow', ...bash("git ls-remote --tags --refs origin 'v*'")],
+  ['allow', ...bash("git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main")],
+  ['allow', ...bash('git ls-tree -d --name-only HEAD:openspec/changes/archive')],
+  ['deny', ...bash('git ls-remote --upload-pack=touch origin')],
+  ['deny', ...bash("git ls-remote -u 'sh -c x' origin")],
+  // npm version: sólo sin tocar git, y revisando sus scripts.
+  ['allow', ...bash('npm version')],
+  ['allow', ...bash('npm version 0.2.0 --no-git-tag-version')],
+  ['allow', ...bash('npm version minor --git-tag-version=false')],
+  ['allow', ...bash('npm --no-git-tag-version version 1.0.0')],
+  ['deny', ...bash('npm version 0.2.0')],
+  ['deny', ...bash('npm version patch -m "release %s"')],
+  ['deny', ...bash('npm --prefix pushes version 1.0.0 --no-git-tag-version')],
+  ['deny', ...bash('yarn version --new-version 1.0.0')],
+  ['deny', ...bash('pnpm version patch')],
   // Base de datos.
   ['allow', ...bash('npx --no prisma validate')],
   ['allow', ...bash('npx --no prisma generate')],
@@ -123,6 +148,9 @@ const cases = [
   ['deny', ...bash('npm run setup')],
   ['deny', ...bash('npm run check')],
   ['deny', ...bash('npm run all')],
+  ['deny', ...bash('npm run release:pr')],
+  ['deny', ...bash('npm run release')],
+  ['deny', ...bash('npm run release:pr -- --dry-run')],
   // Dependencias.
   ['deny', ...bash('npm install')],
   ['deny', ...bash('npm i -D zod')],

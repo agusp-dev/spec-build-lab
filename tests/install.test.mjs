@@ -38,7 +38,8 @@ test('primera instalación: copia todo y pide aprobar los hooks en Codex', () =>
   const out = install(root);
   for (const rel of ['.sbl/guard.mjs', '.sbl/status.mjs', '.claude/settings.json', '.codex/hooks.json',
     '.codex/config.toml', 'openspec/config.yaml', '.claude/skills/sbl-review/SKILL.md',
-    '.agents/skills/sbl-review/SKILL.md', '.agents/skills/sbl-migration/SKILL.md', '.sbl/manifest.json']) {
+    '.agents/skills/sbl-review/SKILL.md', '.agents/skills/sbl-migration/SKILL.md',
+    '.claude/skills/sbl-release/SKILL.md', '.agents/skills/sbl-release/SKILL.md', '.sbl/manifest.json']) {
     assert.ok(existsSync(join(root, rel)), rel);
   }
   assert.equal(file(root, 'AGENTS.md'), harness('AGENTS.md'));

@@ -5,6 +5,7 @@ Un harness para desarrollar con agentes de IA sobre [OpenSpec](https://github.co
 Se instala por proyecto. El contenido de los archivos y las instrucciones están en español.
 
 - [Cómo se trabaja](#cómo-se-trabaja)
+- [Pase a producción](#pase-a-producción)
 - [Novedades](CHANGELOG.md)
 - [Diseño y razones](DESIGN.md)
 
@@ -59,11 +60,40 @@ Cada cambio pasa por estas fases. Cada una termina cuando decís la frase de apr
 - **Una rama por cambio**, con el mismo nombre que su carpeta en OpenSpec (por ejemplo, `add-delete-note`). Claude te la propone al crear el cambio y el estado te avisa si estás en otra.
 - **Commits:** los hacés vos, cuando quieras. Cada vez que un agente toca archivos, te propone el mensaje y el comando. El estado sale de los archivos del cambio, no de los commits.
 
+## Pase a producción
+
+Para publicar `develop` en `main`, abrí una sesión nueva de Claude Code o de Codex en `develop` y decí "prepará el pase a producción". También sirve "el pasaje", `/sbl-release` en Claude Code o `$sbl-release` en Codex. El agente:
+
+1. comprueba que `develop` esté limpio y pusheado y que tengas `main` y los tags al día;
+2. lista los cambios archivados, los commits y las migraciones desde el último pase (en el primer pase, todos);
+3. te propone la versión y las novedades, y espera tu acuerdo;
+4. actualiza `package.json` y `CHANGELOG.md`;
+5. te da el to-do del pase: commit, PR, requisitos de producción, migraciones, merge y los controles después del deploy.
+
+Todo lo del to-do lo hacés vos. Si algo falla, volvé a esa misma conversación.
+
+**Qué tiene que tener el proyecto.** El harness no lo trae, porque depende de cada proyecto:
+
+- **Un script que cree el PR** `develop → main` con `gh`, titulado `vX.Y.Z`. Tiene que:
+  - exigir que estés en `develop`, con el árbol limpio y pusheado;
+  - tomar la versión de `package.json`;
+  - exigir en `CHANGELOG.md` una única sección `## X.Y.Z — AAAA-MM-DD`, con contenido;
+  - poner en el cuerpo del PR esa sección y las migraciones nuevas desde el último tag `vX.Y.Z` de `main` (todas, si no hay tag).
+
+  Si se llama `release` o `release:<algo>` (por ejemplo, `release:pr`), el guard no deja que lo corran los agentes.
+- **Una GitHub Action** que, con cada push a `main`, cree el tag `vX.Y.Z` y la Release con esa sección de `CHANGELOG.md`, y falle si el tag ya existe.
+- **En la sección `## Project` de `AGENTS.md`,** una subsección `### Pase a producción` con:
+  - el comando del PR;
+  - dónde se ve el deploy de producción y cómo se vuelve al anterior;
+  - los controles después del deploy, con su resultado esperado y `X.Y.Z` donde va la versión. Conviene que uno muestre la versión (por ejemplo, `/api/health`): si el build falla, el deploy anterior sigue respondiendo bien, y sólo la versión muestra que el pase no llegó.
+
+  Los comandos para consultar y aplicar las migraciones de producción van en `## Project`, como ya pide `sbl-migration`.
+
 ## Lo que los agentes no hacen
 
 Cuando un agente necesita algo de esta lista, te pasa el comando exacto para que lo ejecutes vos.
 
-- Escribir en git o GitHub (commits, ramas, push, PRs). Leer sí.
+- Escribir en git o GitHub (commits, ramas, tags, push, PRs). Leer sí.
 - Instalar o quitar dependencias.
 - Correr migraciones o comandos que se conecten a una base real. Escriben la migración y una guía para aplicarla.
 - Desplegar o tocar producción.

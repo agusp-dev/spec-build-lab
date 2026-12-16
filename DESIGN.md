@@ -59,6 +59,7 @@ Cada aprobación es una casilla en el archivo que se aprueba. El agente la tilda
 | "CP N aprobado" | `- [ ] CHECKPOINT N — aprobado por el humano`, al final de cada grupo | El grupo siguiente; después del último, la revisión |
 | "correcciones aprobadas" | `- [ ] CHECKPOINT C — aprobado por el humano`, al final del grupo Correcciones | La verificación de las correcciones |
 | "revisión aprobada" | `- [ ] REVISIÓN — aprobada por el humano`, en `review.md` | Archivar y proponer la descripción del PR |
+| "prepará el pase a producción" (o "el pasaje") | Ninguna | La preparación del pase (§7) |
 
 ### Estado de un cambio
 
@@ -110,9 +111,9 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 
 | Qué | Regla |
 |---|---|
-| Git / GitHub | Sólo lectura (`status`, `diff`, `log`, `show`, `blame`, `merge-base`…). Nada de `add`, `commit`, `push`, `branch`, `stash`, `restore`, escrituras en `.git/` ni escrituras con `gh`. Las ramas, los commits, los pushes y los PRs son del humano. |
+| Git / GitHub | Sólo lectura (`status`, `diff`, `log`, `show`, `blame`, `merge-base`, `ls-remote`…). Nada de `add`, `commit`, `push`, `branch`, `stash`, `restore`, `fetch`, escrituras en `.git/` ni escrituras con `gh`. `npm version` sólo con `--no-git-tag-version`, porque si no commitea y crea el tag. Las ramas, los commits, los tags, los pushes y los PRs son del humano. |
 | Migraciones / DB | Ningún comando de prisma que se conecte a una base. El agente escribe `schema.prisma` y `migration.sql` a mano. `npm test` valida el SQL contra una base descartable y el humano aplica la migración siguiendo una guía. |
-| Producción | No se permiten `vercel deploy` / `env`, los scripts `prod:*` ni listar proyectos. |
+| Producción | No se permiten `vercel deploy` / `env`, los scripts `prod:*`, ni `release` / `release:*` (crean el PR del pase), ni listar proyectos. |
 | `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea, porque sus hooks no pueden preguntar (verificado). |
 | Dependencias | Ningún `npm` / `pnpm` / `yarn install` / `add` / `remove`, ni descargas con `npx`. El agente propone la librería y el comando exacto, y el humano lo ejecuta. |
 | `npx` | Sólo `npx --no …`, que nunca descarga. |
@@ -169,17 +170,57 @@ OpenSpec cubre cómo se comporta el sistema (`openspec/specs/`), pero no para qu
 
 - Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
 - En los artefactos de OpenSpec, los encabezados y palabras clave del formato (`## Why`, `## What Changes`, `### Requirement:`, `#### Scenario:`, SHALL/MUST, GIVEN/WHEN/THEN) quedan en inglés: OpenSpec los lee para validar y archivar. Para que no se rompan: la regla está en el `context` de `config.yaml`; el agente corre `openspec validate <cambio> --strict` antes de pedir el análisis y el plan, y antes de archivar; `/sbl-review` también lo corre; y `status.mjs` avisa si faltan `## Why` o `## What Changes`, porque `validate` no lo detecta (verificado en 2.1.1).
-- Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
+- Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`, `sbl-release`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
 - En el repo, `harness/` tiene los archivos que se copian al proyecto con la misma estructura, y `skills/` tiene una sola copia de cada skill, que `install.sh` instala en `.claude/skills/` (Claude Code) y en `.agents/skills/` (Codex).
 
-## 7. Fuera del ciclo (más adelante)
+## 7. Pase a producción
 
-- **Preparación del pase a producción.** Es una skill aparte (`sbl-…`): hace el inventario y los chequeos, propone versión y CHANGELOG y espera el acuerdo del humano, escribe el texto del PR y arma una guía paso a paso en consola. Ejecuta todo el humano. Se construye cuando se acerque el primer release; el nombre está por definir.
+El pase publica `develop` en `main`. Lo prepara un agente con la skill `sbl-release` y lo ejecuta el humano. No es un cambio de OpenSpec: no tiene propuesta, checkpoints ni revisión.
+
+- **Cómo arranca.** El humano dice "prepará el pase a producción" (o "el pasaje") en una sesión nueva de Claude Code o de Codex, en `develop`. Es lo mismo que `/sbl-release` en Claude Code o `$sbl-release` en Codex. La frase está en la tabla de `AGENTS.md`, que los dos agentes leen siempre. En Codex, la frase sola no alcanzaría: Codex elige una skill por su nombre, no por su descripción.
+- **El agente** comprueba `develop`, arma el inventario, acuerda con el humano la versión y las novedades, actualiza `package.json` (`npm version X.Y.Z --no-git-tag-version`) y `CHANGELOG.md`, y da el to-do por consola. **El humano** hace el commit, el push, el PR, las migraciones, el merge y los controles.
+- **Chequeos:**
+  - la rama es `develop`, el árbol está limpio y no hay cambios abiertos;
+  - `develop`, `main` y los tags coinciden con GitHub. El agente lo compara con `git ls-remote`, que lee el remoto sin escribir en `.git`. Si difieren, le pasa al humano el `push`, `pull` o `fetch` que haga falta.
+- **Inventario,** desde el último tag `vX.Y.Z` de `origin/main`:
+  - las carpetas nuevas de `openspec/changes/archive/`, cuyos archivos se leen enteros;
+  - los commits que no pertenecen a un cambio;
+  - las migraciones nuevas. Una migración que no aparece en la guía de producción de ningún cambio, o una ya publicada que cambió, frena el pase.
+
+  Sin tag es el primer pase, y entra todo.
+- **Versión.** Si no existe el tag de la versión de `package.json`, esa versión nunca se publicó y se usa tal cual. Pasa en el primer pase y cuando se repite una preparación. Si ya se publicó, rigen las reglas de §5.
+- **To-do:**
+  - **antes del merge:** commit, PR, requisitos de los cambios, migraciones, checks del PR y merge;
+  - **después del merge:** deploy, controles con la versión, la Release y el cambio principal;
+  - **si algo falla:** qué hacer en cada caso.
+
+  Las guías de producción se copian completas, con lo que citan. La consulta de estado, el respaldo y la aplicación van una sola vez, porque el comando de aplicar aplica todas las pendientes juntas.
+- **Genérico y propio del proyecto.** La skill fija las ramas (`develop → main`), los tags `vX.Y.Z` y el formato `## X.Y.Z — AAAA-MM-DD` de `CHANGELOG.md`. La sección `## Project` de `AGENTS.md` da:
+  - el comando del PR;
+  - los comandos de migraciones de producción;
+  - dónde se ve el deploy y cómo se vuelve al anterior;
+  - los controles después del deploy.
+
+  Si falta uno, el agente pregunta, como en `sbl-migration`.
+- **Fuera del harness.** Cada proyecto tiene:
+  - un script que crea el PR `develop → main` con `gh` y valida la versión contra `CHANGELOG.md`;
+  - una Action que, al mergear, crea el tag y la Release con esa sección.
+
+  La skill sólo los usa.
+- **Sin aviso en `status.mjs`** de cambios archivados que no llegaron a `main`:
+  - en un proyecto que mergea a `main` sólo al cerrar una etapa, el aviso estaría en todas las sesiones;
+  - `origin/main` sin un fetch reciente puede estar viejo.
+
+  El inventario lo muestra la skill, cuando sirve.
+- **Sin consultar el CI.** El to-do pide los checks del PR en verde antes del merge: el PR los corre igual y se ven donde se mergea.
+
+## 8. Fuera del ciclo (más adelante)
+
 - E2E antes de los releases.
 - Calibrar al revisor.
 - Revisar si `npm test` tiene que seguir pidiendo aprobación siempre.
 
-## 8. Verificaciones (2026-11-28)
+## 9. Verificaciones (2026-11-28)
 
 Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, más la documentación oficial.
 
