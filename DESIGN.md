@@ -42,9 +42,9 @@ Cada grupo de `tasks.md` termina con una línea de checkpoint, que es la aprobac
 
 Cada checkpoint tiene tres capas:
 
-1. **Tests automatizados.** Siempre. El agente escribe los tests de los escenarios del grupo y corre `npm test` hasta que dé verde.
+1. **Tests automatizados.** Siempre. El agente cubre los escenarios del grupo y ejecuta las pruebas del proyecto. Si alguna falla o no se pudo ejecutar, informa lo pendiente antes de continuar.
 2. **Entrega.** Siempre. El agente frena y resume qué hizo, el resultado de los tests, qué escenarios cubren los tests y qué no, y, si corresponde, un "Cómo probarlo" de 3 a 5 pasos.
-3. **Prueba funcional.** Le corresponde al humano. El humano puede pedirle al agente que la ejecute él: es una prueba contra la app corriendo, distinta de los tests automatizados. El agente levanta la app con aprobación por comando, prueba la API con requests y la web con un navegador aislado (Playwright MCP, con su propio perfil, sin las sesiones del humano; lo pueden usar Claude Code y Codex, a verificar en la prueba en vivo), siempre contra la base local, con cuentas de prueba cuyas contraseñas se pasan por consola. Después apaga la app.
+3. **Prueba funcional.** El humano prueba el flujo o le pide al agente que lo haga según `## Project`. El agente confirma el aislamiento y pide los permisos necesarios. Al terminar, incluso si falla la prueba, limpia los recursos temporales que creó y detiene sólo los procesos que inició. Informa el resultado y cualquier limpieza pendiente.
 
 El humano tiene la última palabra. Cuando dice "CP N aprobado", el agente tilda el checkpoint, anota debajo lo necesario y sigue con el grupo siguiente. Que el agente tilde sólo con aprobación explícita es una regla de `AGENTS.md`, no un bloqueo por código: si lo hiciera sin aprobación, se ve en el diff.
 
@@ -59,7 +59,6 @@ Cada aprobación es una casilla en el archivo que se aprueba. El agente la tilda
 | "CP N aprobado" | `- [ ] CHECKPOINT N — aprobado por el humano`, al final de cada grupo | El grupo siguiente; después del último, la revisión |
 | "correcciones aprobadas" | `- [ ] CHECKPOINT C — aprobado por el humano`, al final del grupo Correcciones | La verificación de las correcciones |
 | "revisión aprobada" | `- [ ] REVISIÓN — aprobada por el humano`, en `review.md` | Archivar y proponer la descripción del PR |
-| "prepará el pase a producción" (o "el pasaje") | Ninguna | La preparación del pase (§7) |
 
 ### Estado de un cambio
 
@@ -100,11 +99,10 @@ Un script del harness, `sbl-status`, lee eso y muestra la fase y el próximo pas
 ## 3. Tests
 
 - Cada escenario tiene al menos un test automatizado, en la capa donde vive la regla.
-- Los tests de API son obligatorios. Los de componentes, cuando la UI tiene lógica.
-- `npm test` es el comando único. Su salida es resumida y usa sólo una base de datos local y descartable.
-- Los agentes no pueden borrar tests ni debilitarlos.
-- En Codex, `npm test` pide aprobación **cada vez**. No hay perfil con red ni regla permanente.
-- Los E2E quedan pendientes. Se van a correr antes de cada pase a producción.
+- El proyecto define en `## Project` de `AGENTS.md` qué pruebas exige y cómo ejecutarlas. Si no especifica el comando, se usa `npm test` sólo en un proyecto npm cuyo script `test` ejecute pruebas. Si no hay un comando aplicable, se consulta al humano.
+- Se sigue el mismo criterio para implementar, revisar y verificar correcciones. Las entregas identifican los escenarios cubiertos y cualquier verificación pendiente. Los agentes no borran ni debilitan tests.
+- Las pruebas usan entornos locales aislados y datos de prueba. El agente confirma el aislamiento antes de ejecutar y pide aprobación si necesita salir del sandbox.
+- El guard analiza los scripts de pruebas de `package.json`, incluidos sus pasos previos y posteriores. Declarar un comando en el proyecto no le concede permisos. El guard reconoce comandos conocidos, pero no analiza el código de todos los ejecutables ni certifica el entorno.
 
 ## 4. Bloqueos duros
 
@@ -113,8 +111,8 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 | Qué | Regla |
 |---|---|
 | Git / GitHub | Sólo lectura (`status`, `diff`, `log`, `show`, `blame`, `merge-base`, `ls-remote`…). Nada de `add`, `commit`, `push`, `branch`, `stash`, `restore`, `fetch`, escrituras en `.git/` ni escrituras con `gh`. `npm version` sólo con `--no-git-tag-version`, porque si no commitea y crea el tag. Las ramas, los commits, los tags, los pushes y los PRs son del humano. |
-| Migraciones / DB | Ningún comando de prisma que se conecte a una base. El agente escribe `schema.prisma` y `migration.sql` a mano. `npm test` valida el SQL contra una base descartable y el humano aplica la migración siguiendo una guía. |
-| Producción | No se permiten `vercel deploy` / `env`, los scripts `prod:*`, ni `release` / `release:*` (crean el PR del pase), ni listar proyectos. |
+| Bases de datos | El humano gestiona las bases reales. El guard bloquea comandos conocidos como `prisma migrate`, `prisma db`, `prisma studio` y clientes de PostgreSQL. |
+| Producción | Se bloquean operaciones de Vercel y scripts de publicación, despliegue o acceso a bases de datos, entre ellos `prod:*`, `release` y `release:*`. |
 | `.env*` | Lectura bloqueada. En Claude Code se pregunta, para que el humano pueda permitirla explícitamente; en Codex se bloquea, porque sus hooks no pueden preguntar (verificado). |
 | Dependencias | Ningún `npm` / `pnpm` / `yarn install` / `add` / `remove`, ni descargas con `npx`. El agente propone la librería y el comando exacto, y el humano lo ejecuta. |
 | `npx` | Sólo `npx --no …`, que nunca descarga. |
@@ -171,55 +169,20 @@ OpenSpec cubre cómo se comporta el sistema (`openspec/specs/`), pero no para qu
 
 - Los nombres de archivos, carpetas, skills y marcadores van en inglés. El contenido va en español.
 - En los artefactos de OpenSpec, los encabezados y palabras clave del formato (`## Why`, `## What Changes`, `### Requirement:`, `#### Scenario:`, SHALL/MUST, GIVEN/WHEN/THEN) quedan en inglés: OpenSpec los lee para validar y archivar. Para que no se rompan: la regla está en el `context` de `config.yaml`; el agente corre `openspec validate <cambio> --strict` antes de pedir el análisis y el plan, y antes de archivar; `/sbl-review` también lo corre; y `status.mjs` avisa si faltan `## Why` o `## What Changes`, porque `validate` no lo detecta (verificado en 2.1.1).
-- Las skills propias llevan el prefijo `sbl-` (`sbl-review`, `sbl-migration`, `sbl-release`) para no chocar con los comandos de Claude Code y Codex y para que se note de dónde vienen.
-- En el repo, `harness/` tiene los archivos que se copian al proyecto con la misma estructura, y `skills/` tiene una sola copia de cada skill, que `install.sh` instala en `.claude/skills/` (Claude Code) y en `.agents/skills/` (Codex).
+- La skill de revisión independiente se llama `sbl-review`. El instalador distribuye la misma fuente desde `skills/` a `.claude/skills/` y `.agents/skills/`.
+- `harness/` contiene los archivos que se copian al proyecto con la misma estructura.
 
-## 7. Pase a producción
+## 7. Procedimientos del proyecto
 
-El pase publica `develop` en `main`. Lo prepara un agente con la skill `sbl-release` y lo ejecuta el humano. No es un cambio de OpenSpec: no tiene propuesta, checkpoints ni revisión.
+El harness define el ciclo de cambios, las aprobaciones, la cobertura de escenarios, la revisión independiente y los límites de los agentes. Cada producto decide cómo ejecutar sus pruebas, gestionar sus datos y publicar versiones. Así, cambiar de tecnología o de estrategia de publicación afecta sólo a ese producto.
 
-- **Cómo arranca.** El humano dice "prepará el pase a producción" (o "el pasaje") en una sesión nueva de Claude Code o de Codex, en `develop`. Es lo mismo que `/sbl-release` en Claude Code o `$sbl-release` en Codex. La frase está en la tabla de `AGENTS.md`, que los dos agentes leen siempre. En Codex, la frase sola no alcanzaría: Codex elige una skill por su nombre, no por su descripción.
-- **El agente** comprueba `develop`, arma el inventario, acuerda con el humano la versión y las novedades, actualiza `package.json` (`npm version X.Y.Z --no-git-tag-version`) y `CHANGELOG.md`, y da el to-do por consola. **El humano** hace el commit, el push, el PR, las migraciones, el merge y los controles.
-- **Chequeos:**
-  - la rama es `develop` y no hay cambios abiertos. Si hay una preparación anterior, el script de la skill comprueba que sólo cambien las versiones del paquete y el lockfile o la sección correspondiente del changelog. El humano confirma el diff antes de continuar.
-  - `scripts/check-release.mjs` de la skill lee `origin` con `git ls-remote`, verifica las ramas y compara los objetos de los tags de versión. Para el inventario toma el tag publicado más reciente siguiendo el primer padre de `origin/main`. Los tags exclusivamente locales se ignoran.
-- **Inventario,** desde el último tag `vX.Y.Z` de `origin/main`:
-  - las carpetas nuevas de `openspec/changes/archive/`, cuyos archivos se leen enteros;
-  - los commits que no pertenecen a un cambio;
-  - las migraciones nuevas. Una migración que no aparece en la guía de producción de ningún cambio, o una ya publicada que cambió, frena el pase.
+En `## Project` se indican los comandos, los controles obligatorios y cuándo aplicar cada procedimiento o skill local. La sección queda fuera del bloque administrado. Si el proyecto ya documenta un procedimiento, basta con indicar su ubicación y cuándo leerlo. Para una herramienta de consola puede alcanzar con el comando de pruebas y una muestra de entrada.
 
-  Sin tag es el primer pase, y entra todo.
-- **Versión.** Si no existe el tag de la versión de `package.json`, esa versión nunca se publicó y se usa tal cual. Pasa en el primer pase y cuando se repite una preparación. Si ya se publicó, rigen las reglas de §5.
-- **To-do:**
-  - **antes del merge:** commit, PR, requisitos de los cambios, migraciones, checks del PR y merge;
-  - **después del merge:** deploy, controles con la versión, la Release y el cambio principal;
-  - **si algo falla:** qué hacer en cada caso.
-
-  Las guías de producción se copian completas, con lo que citan. La consulta de estado, el respaldo y la aplicación van una sola vez, porque el comando de aplicar aplica todas las pendientes juntas. Si el lote es incompatible con la aplicación anterior, se acuerda una ventana de mantenimiento. Sólo se reanudan los servicios afectados tras comprobar la base y el nuevo deploy.
-- **Genérico y propio del proyecto.** La skill fija las ramas (`develop → main`), los tags `vX.Y.Z` y el formato `## X.Y.Z — AAAA-MM-DD` de `CHANGELOG.md`. La sección `## Project` de `AGENTS.md` da:
-  - el comando del PR;
-  - los comandos de migraciones de producción;
-  - dónde se ve el deploy y cómo se vuelve al anterior;
-  - los controles después del deploy.
-
-  Si falta uno, el agente pregunta, como en `sbl-migration`.
-- **Fuera del harness.** Cada proyecto tiene:
-  - un script que crea el PR `develop → main` con `gh` y valida la versión contra `CHANGELOG.md`;
-  - una Action que, al mergear, crea el tag y la Release con esa sección.
-
-  La skill sólo los usa.
-- **Sin aviso en `status.mjs`** de cambios archivados que no llegaron a `main`:
-  - en un proyecto que mergea a `main` sólo al cerrar una etapa, el aviso estaría en todas las sesiones;
-  - `origin/main` sin un fetch reciente puede estar viejo.
-
-  El inventario lo muestra la skill, cuando sirve.
-- **Sin consultar el CI.** El to-do pide los checks del PR en verde antes del merge: el PR los corre igual y se ven donde se mergea.
+Al actualizar desde 0.2.x, el instalador identifica las skills operativas administradas por el manifest anterior, comunica qué archivos se conservan y deja de gestionarlos. Cada copia conserva sus personalizaciones y su versión, incluidos los scripts auxiliares. El instalador no agrega disparadores en nombre del producto ni recrea archivos retirados. Ver la [guía de actualización](README.md#upgrading-from-02x).
 
 ## 8. Fuera del ciclo (más adelante)
 
-- E2E antes de los releases.
 - Calibrar al revisor.
-- Revisar si `npm test` tiene que seguir pidiendo aprobación siempre.
 
 ## 9. Verificaciones (2026-11-28)
 
@@ -246,4 +209,4 @@ Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, m�
 **OpenSpec 2.1.1**
 - **Telemetría.** Se apaga con `OPENSPEC_TELEMETRY=0`, con `DO_NOT_TRACK=1` o con `openspec config set telemetry.enabled false` (config del usuario). En CI se apaga sola. La misma opción apaga el chequeo de versión.
 
-**Queda para la prueba en vivo** (requiere la terminal interactiva de Codex): la pantalla de aprobación de `npm test` y de salir del sandbox, y el resto del ciclo.
+**Queda para la prueba en vivo** (requiere la terminal interactiva de Codex): la pantalla de aprobación al salir del sandbox y el resto del ciclo.

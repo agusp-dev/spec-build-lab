@@ -15,7 +15,7 @@ Este proyecto trabaja con OpenSpec y el harness spec-build-lab. Acá va sólo lo
 - Usá `npx --no openspec …`. Las skills de OpenSpec escriben `openspec` a secas, y eso acá no funciona.
 
 ### Aprobaciones
-Cada fase termina en una casilla que se tilda sólo cuando el humano dice la frase. La última frase no aprueba nada: inicia el pase a producción.
+Cada fase termina en una casilla que se tilda sólo cuando el humano dice la frase.
 
 | Frase | Casilla |
 |---|---|
@@ -24,7 +24,6 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 | "CP N aprobado" | `CHECKPOINT N` del grupo |
 | "correcciones aprobadas" | `CHECKPOINT C` del grupo Correcciones |
 | "revisión aprobada" | `REVISIÓN`, en `review.md` |
-| "prepará el pase a producción" (o "el pasaje") | Ninguna: seguí la skill `sbl-release` |
 
 - Al llegar a una casilla, frená y esperá, aunque una skill diga "seguí hasta terminar".
 - Un pedido concreto de cambio del humano reabre sólo lo afectado. Una pregunta o un comentario no son una aprobación.
@@ -34,9 +33,14 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 - Si se contradicen, vale este orden: `PRODUCT.md` > specs > `CONVENTIONS.md` y `UI.md` > código. Si el código no coincide con una spec, es un bug o un cambio sin documentar, no la nueva verdad.
 - Los documentos de `docs/` los escribe el humano: modificalos sólo con su aprobación explícita. Si uno tiene la línea `sbl:sin-completar`, no supongas su contenido: preguntá.
 
+### Procedimientos y pruebas
+- Para planificar, implementar y revisar, seguí los procedimientos y las skills aplicables de `## Project`. Si falta una indicación necesaria, preguntá. Los límites del harness siguen vigentes.
+- Usá los comandos de pruebas de `## Project`. Si no se indican, usá `npm test` sólo si el proyecto usa npm y define un script `test` que ejecuta pruebas. En otro caso, pedí el comando.
+- Verificá el aislamiento antes de probar. Usá sólo entornos locales y datos de prueba. Si una prueba obligatoria sigue pendiente, falla o está bloqueada, informá qué falta y frená antes de pedir aprobación.
+
 ### Límites
 - Git (salvo lectura), dependencias, migraciones contra una base, producción y `.env` los maneja el humano. Si el guard bloquea un comando, pasale al humano el comando exacto.
-- Nunca escribas credenciales en archivos. Las pruebas usan sólo la base local.
+- Nunca escribas credenciales en archivos ni las incluyas en las entregas.
 - No uses el navegador personal del humano sin preguntarle.
 - No borres ni debilites tests para que pasen.
 - No reviertas cambios del humano que no son parte de tu tarea.
@@ -51,4 +55,4 @@ Cada fase termina en una casilla que se tilda sólo cuando el humano dice la fra
 <!-- harness:end -->
 
 ## Project
-<!-- Lo completa el humano: comandos, documentos clave y reglas propias del proyecto. Sólo lo que no se deduce leyendo el código. -->
+<!-- Indicá lo propio del proyecto: comandos y tipos de pruebas, entorno aislado, cómo probar y limpiar, y cuándo usar cada skill local. Omití lo que no aplique. -->

@@ -19,8 +19,13 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
   scripts: {
     build: 'tsc -b && vite build',
     lint: 'eslint .',
-    test: 'prisma migrate deploy && vitest run',
+    test: 'vitest run',
     'test:watch': 'vitest',
+    'test:integration': 'prisma migrate deploy && vitest run',
+    'test:unsafe': 'npm run release:pr',
+    'test:unit': 'vitest run',
+    'posttest:unit': 'git push',
+    'verify': 'npm run test:unsafe',
     setup: 'npm install',
     check: 'npx --no prisma migrate status',
     all: 'npm run lint && npm run check',
@@ -31,8 +36,8 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
   },
 }));
 for (const [name, scripts] of Object.entries({
-  api: { check: 'npm run db:reset', lint: 'eslint .', postversion: 'git push' },
-  web: { check: 'tsc', lint: 'eslint .' },
+  api: { check: 'npm run db:reset', lint: 'eslint .', postversion: 'git push', test: 'vitest', pretest: 'npm run db:reset' },
+  web: { check: 'tsc', lint: 'eslint .', test: 'node --test' },
 })) {
   mkdirSync(join(project, 'apps', name), { recursive: true });
   writeFileSync(join(project, 'apps', name, 'package.json'), JSON.stringify({ name: '@lab/' + name, scripts }));
@@ -121,7 +126,7 @@ const cases = [
   ['deny', ...bash('gh api repos/x/y/issues -f title=t')],
   ['allow', ...bash('gh release view v0.2.0')],
   ['allow', ...bash('gh run list --branch main --limit 3')],
-  // Lo que usa la preparación del pase: lee el remoto sin escribir en .git.
+  // Consultas de sólo lectura del historial y el remoto.
   ['allow', ...bash('git ls-remote origin refs/heads/develop refs/heads/main')],
   ['allow', ...bash("git ls-remote --tags --refs origin 'v*'")],
   ['allow', ...bash("git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main")],
@@ -149,6 +154,22 @@ const cases = [
   // Scripts de npm.
   ['allow', ...bash('npm test')],
   ['allow', ...bash('npm run test:watch')],
+  ['allow', ...bash('npm test -w @lab/web')],
+  ['allow', ...bash('pnpm test')],
+  ['allow', ...bash('dotnet test')],
+  ['allow', ...bash('python3 -m pytest')],
+  ['deny', ...bash('npm test -w @lab/api')],
+  ['deny', ...bash('npm test --workspaces')],
+  ['deny', ...bash('npm run test:integration')],
+  ['deny', ...bash('npm run test:unsafe')],
+  ['deny', ...bash('npm run test:unit')],
+  ['deny', ...bash('npm run verify')],
+  ['deny', ...bash('pnpm test:unsafe')],
+  ['deny', ...bash('pnpm verify')],
+  ['allow', ...bash('yarn lint')],
+  ['deny', ...bash('yarn test:unit')],
+  ['deny', ...bash('bun run test:integration')],
+  ['deny', ...bash('pnpm release:pr')],
   ['allow', ...bash('npm run build')],
   ['allow', ...bash('npm run lint')],
   ['deny', ...bash('npm run db:reset')],

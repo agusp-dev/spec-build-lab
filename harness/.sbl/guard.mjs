@@ -14,7 +14,7 @@
 //                  commitea y crea el tag.
 //   base de datos  nada de prisma migrate/db/studio ni clientes de Postgres.
 //   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*,
-//                  release y release:* (crean el PR del pase).
+//                  release y release:*.
 //   dependencias   nada de install/add/remove/update; npx sólo con --no.
 //   .git           no se escribe fuera de git; leerlo está permitido.
 //   control        .sbl/, .codex/ y .claude/settings*.json no se escriben: los
@@ -211,7 +211,7 @@ function checkWords(words, ctx) {
       if (args.length === 1 && /^(-v|--version|-h|--help|help)$/.test(args[0])) return;
       return deny('`vercel` actúa sobre los proyectos y deploys de Vercel. Producción la maneja el humano.');
     case 'psql': case 'pg_dump': case 'pg_dumpall': case 'pg_restore': case 'createdb': case 'dropdb':
-      return deny(`\`${name}\` se conecta a una base de datos. Las bases las maneja el humano; los tests usan la base descartable de \`npm test\`.`);
+      return deny(`\`${name}\` se conecta a una base de datos. El humano gestiona las bases del proyecto.`);
     case 'bash': case 'sh': case 'zsh': case 'dash': {
       const flag = args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
       if (flag !== -1) checkCommand(args[flag + 1] ?? '', ctx);
@@ -298,7 +298,7 @@ function firstPositional(args, takesArg) {
 function checkPrisma(args) {
   const sub = firstPositional(args, /^(--schema|--config)$/);
   if (['migrate', 'db', 'studio'].includes(sub)) {
-    deny(`\`prisma ${sub}\` se conecta a la base de datos. El agente escribe schema.prisma y migration.sql a mano y las migraciones las aplica el humano.`);
+    deny(`\`prisma ${sub}\` puede conectarse a la base de datos. Lo ejecuta el humano.`);
   }
 }
 
@@ -403,6 +403,8 @@ function checkOtherPm(name, args, ctx) {
   if (['dlx', 'x', 'create', 'init'].includes(sub)) return deny(`\`${name} ${sub}\` descarga paquetes. Lo hace el humano.`);
   if (sub === 'version') return deny(`\`${name} version\` puede commitear y crear el tag. Usá \`npm version X.Y.Z --no-git-tag-version\`.`);
   if (sub === 'run') return checkScript(firstPositional(args.slice(args.indexOf('run') + 1)), ctx.cwd, ctx);
+  // Estos gestores también admiten invocar scripts por su nombre sin "run".
+  if (sub) return checkScript(sub, ctx.cwd, ctx);
 }
 
 function checkNpx(args, ctx, label) {
@@ -423,19 +425,16 @@ function checkNpx(args, ctx, label) {
   if (i < args.length) checkWords(args.slice(i), ctx);
 }
 
-// Scripts de package.json: el nombre no puede sonar a producción, migraciones,
-// base de datos o publicación de una versión, y su contenido se revisa con las
-// mismas reglas. `test` y `test:*` quedan exentos: son el comando aprobado y
-// pueden usar la base descartable. `release` y `release:*` crean el PR del pase
-// desde un script de node, que el guard no puede leer.
+// También se inspeccionan test, test:* y sus scripts pre/post. El nombre
+// o la mención en AGENTS.md no demuestran que el entorno esté aislado.
 const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)|^release(:|$)/i;
 
 function checkScript(name, dir, ctx) {
-  if (!name || /^test(:|$)/.test(name)) return;
+  if (!name) return;
   if (RISKY_SCRIPT.test(name)) {
-    return deny(`El script \`${name}\` toca producción, migraciones, la base de datos o el pase a producción. Lo ejecuta el humano.`);
+    return deny(`El script \`${name}\` puede afectar producción, publicaciones o bases de datos. Lo ejecuta el humano.`);
   }
-  if ((ctx.depth ?? 0) > 5) return;
+  if ((ctx.depth ?? 0) > 5) return deny(`No pude verificar la cadena de scripts que llama a \`${name}\`.`);
   const pkg = findPackageJson(dir);
   if (!pkg) return;
   const scripts = pkg.json.scripts ?? {};

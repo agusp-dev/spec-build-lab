@@ -4,6 +4,14 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.3.0 — 2026-12-17
+
+- El proyecto define en `## Project` de `AGENTS.md` los comandos, tipos de pruebas, entorno y procedimientos funcionales. La planificación, la implementación y la revisión siguen esas indicaciones.
+- Las instalaciones nuevas incluyen `sbl-review` y las skills de OpenSpec. Las migraciones y la preparación de pases quedan a cargo de cada proyecto.
+- El guard inspecciona también los scripts `test` y `test:*`, incluidos sus pasos previos y posteriores. Si el script ejecuta una operación bloqueada, separá ese paso para que lo ejecute el humano. Verificá el aislamiento del entorno antes de correr las pruebas.
+
+**Al actualizar desde 0.2.x**, ejecutá el instalador y revisá los conflictos `.sbl-new`. Las copias existentes de `sbl-migration` y `sbl-release` y sus archivos auxiliares quedan intactos y salen del manifest. Si venís de 0.2.0, revisá las correcciones de 0.2.1 antes de seguir usando las copias anteriores. Para conservar los disparadores, agregá las reglas aplicables a `## Project` como indica la [guía de actualización](README.md#upgrading-from-02x). Indicá también los requisitos de pruebas específicos que quieras mantener, por ejemplo la cobertura de API y componentes.
+
 ## 0.2.1 — 2026-12-17
 
 - El guard reconoce las opciones de workspace antes y después del nombre de un script de npm y revisa los scripts de los paquetes seleccionados.
@@ -30,7 +38,7 @@ Cada versión puede tener una sección **Al actualizar** con lo que hay que hace
 - El guard deja leer el remoto con `git ls-remote`.
 - Claude Code corre sin preguntar `git rev-list`, `git describe`, `git ls-tree` y `git ls-remote`.
 
-**Al actualizar:** para usar el pase, el proyecto necesita el script que crea el PR, la Action que crea el tag y la Release, y la subsección `### Pase a producción` en `## Project` de `AGENTS.md`. Ver [Production releases](README.md#production-releases).
+**Al actualizar:** para usar el pase, el proyecto necesita el script que crea el PR, la Action que crea el tag y la Release, y la subsección `### Pase a producción` en `## Project` de `AGENTS.md`. Desde 0.3.0, ver la [guía de actualización](README.md#upgrading-from-02x).
 
 ## 0.1.0 — 2026-12-08
 

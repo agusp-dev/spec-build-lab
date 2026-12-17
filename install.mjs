@@ -175,6 +175,24 @@ function plannedFiles() {
   return files;
 }
 
+// En 0.3 estas skills pasan al proyecto. El manifest nuevo sólo incluye
+// plannedFiles(). No mover, renombrar ni completar las copias de cada agente.
+function reportTransferredSkills(previous) {
+  const paths = Object.keys(previous.files).filter((rel) =>
+    /^\.(agents|claude)\/skills\/sbl-(migration|release)\//.test(rel) && existsSync(join(project, rel)));
+  if (!paths.length) return;
+  say('\nEstos archivos pasan al proyecto. Se conservan sin cambios y el harness deja de actualizarlos:');
+  for (const path of paths) say(`  · ${path}`);
+  say('En AGENTS.md, fuera del bloque del harness, agregá a ## Project las reglas que quieras mantener para ambos agentes.');
+  if (paths.some((p) => p.includes('/sbl-migration/'))) {
+    say('  · Para cambios de datos, seguí sbl-migration al planificar e implementar. En la revisión verificá la guía y el esquema.');
+  }
+  if (paths.some((p) => p.includes('/sbl-release/'))) {
+    say('  · Cuando pida «prepará el pase a producción», seguí sbl-release.');
+  }
+  if (previous.version === '0.2.0') say('Tus copias conservan la versión instalada. Revisá las correcciones de 0.2.1 antes de usarlas.');
+}
+
 // Crea cada documento una sola vez: si el humano lo borró (por ejemplo, UI.md en
 // un proyecto sin interfaz), no lo vuelve a crear. `done` sale del manifest.
 function installProjectDocs(done) {
@@ -335,6 +353,7 @@ async function main() {
     say('\nEstos archivos tienen cambios tuyos y no los reemplacé. La versión del harness quedó al lado, como .sbl-new; combiná lo que quieras y borrá el .sbl-new:');
     for (const rel of report.kept) say(`  · ${rel}`);
   }
+  reportTransferredSkills(previous);
   if (createdDocs.length) {
     say('\nDocumentos del proyecto creados vacíos. Los completás vos; cada uno explica en su comentario qué va:');
     for (const rel of createdDocs) say(`  · ${rel}: ${PROJECT_DOCS[rel]}`);
@@ -350,7 +369,7 @@ async function main() {
     say(`  ${step++}. Abrí Codex en este proyecto. Si pregunta si confiás en él, decile que sí.`);
     say(`  ${step++}. En Codex, escribí /hooks y aprobá los hooks de spec-build-lab. Sin eso, Codex trabaja sin el guard.`);
   }
-  if (first) say(`  ${step++}. Completá la sección "## Project" de AGENTS.md con lo propio del proyecto.`);
+  if (first) say(`  ${step++}. En "## Project" de AGENTS.md indicá las pruebas y los procedimientos propios del proyecto.`);
   const pendingDocs = Object.keys(PROJECT_DOCS).filter((rel) => read(join(project, rel))?.includes(PENDING_MARK));
   if (pendingDocs.length) {
     say(`  ${step++}. Completá ${pendingDocs.join(', ')} y borrá en cada uno la línea "${PENDING_MARK}". Mientras falten, los agentes te preguntan en lugar de suponer.`);

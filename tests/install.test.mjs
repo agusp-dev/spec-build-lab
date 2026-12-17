@@ -38,8 +38,7 @@ test('primera instalación: copia todo y pide aprobar los hooks en Codex', () =>
   const out = install(root);
   for (const rel of ['.sbl/guard.mjs', '.sbl/status.mjs', '.claude/settings.json', '.codex/hooks.json',
     '.codex/config.toml', 'openspec/config.yaml', '.claude/skills/sbl-review/SKILL.md',
-    '.agents/skills/sbl-review/SKILL.md', '.agents/skills/sbl-migration/SKILL.md',
-    '.claude/skills/sbl-release/SKILL.md', '.agents/skills/sbl-release/SKILL.md', '.sbl/manifest.json']) {
+    '.agents/skills/sbl-review/SKILL.md', '.sbl/manifest.json']) {
     assert.ok(existsSync(join(root, rel)), rel);
   }
   assert.equal(file(root, 'AGENTS.md'), harness('AGENTS.md'));
@@ -198,24 +197,87 @@ test('acepta un enlace a la raíz del proyecto', () => {
   assert.ok(existsSync(join(root, '.sbl/manifest.json')));
 });
 
-test('una actualización desde 0.2.0 conserva la configuración del producto y copia el chequeo del pase', () => {
+const agents = ['.agents', '.claude'];
+const legacy = ['sbl-migration/SKILL.md', 'sbl-release/SKILL.md'];
+const releaseCheck = 'sbl-release/scripts/check-release.mjs';
+
+test('instalación nueva sin procedimientos operativos ni supuestos de stack', () => {
   const root = project();
-  install(root);
-  const manifest = JSON.parse(file(root, '.sbl/manifest.json'));
-  manifest.version = '0.2.0';
-  const rel = 'scripts/check-release.mjs';
-  for (const agent of ['.agents', '.claude']) {
-    const path = join(agent, 'skills/sbl-release', rel);
-    rmSync(join(root, path));
-    delete manifest.files[path];
+  const out = install(root);
+  assert.doesNotMatch(out, /sbl-(release|migration)/);
+  for (const agent of agents) {
+    for (const name of ['sbl-migration', 'sbl-release']) {
+      assert.ok(!existsSync(join(root, agent, 'skills', name)));
+    }
   }
-  writeFileSync(join(root, '.sbl/manifest.json'), JSON.stringify(manifest));
-  writeFileSync(join(root, 'docs/PRODUCT.md'), 'Mi producto.');
-  const { version } = JSON.parse(file(repo, 'package.json'));
-  assert.ok(install(root).includes(`0.2.0 → ${version}`));
-  assert.equal(file(root, 'docs/PRODUCT.md'), 'Mi producto.');
-  for (const agent of ['.agents', '.claude']) {
-    assert.equal(file(root, join(agent, 'skills/sbl-release', rel)), file(repo, join('skills/sbl-release', rel)));
+  const manifest = JSON.parse(file(root, '.sbl/manifest.json'));
+  assert.deepEqual(Object.keys(manifest.files).filter((f) => f.includes('/skills/')).sort(),
+    agents.map((agent) => agent + '/skills/sbl-review/SKILL.md'));
+  for (const rel of ['AGENTS.md', 'openspec/config.yaml', '.agents/skills/sbl-review/SKILL.md']) {
+    assert.doesNotMatch(file(root, rel), /sbl-(release|migration)|Playwright|schema\.prisma|develop → main/);
+  }
+  assert.doesNotMatch(file(root, 'openspec/config.yaml'), /npm test/);
+  assert.doesNotMatch(file(root, '.agents/skills/sbl-review/SKILL.md'), /npm test/);
+});
+
+for (const version of ['0.2.0', '0.2.1']) {
+  test(`actualizar desde ${version} conserva skills, scripts y ediciones y cede la gestión una sola vez`, () => {
+    const previous = { version, files: {} };
+    const files = { 'docs/PRODUCT.md': 'Mi producto.', 'AGENTS.md': '## Project\n\nPruebas: dotnet test.\n' };
+    for (const agent of agents) {
+      for (const rel of version === '0.2.1' ? [...legacy, releaseCheck] : legacy) {
+        const path = join(agent, 'skills', rel);
+        const original = 'Original ' + rel;
+        previous.files[path] = createHash('sha256').update(original).digest('hex');
+        files[path] = agent === '.agents' ? original : 'Personalizado ' + rel;
+      }
+    }
+    const root = project({ ...files, '.sbl/manifest.json': JSON.stringify(previous) });
+    const out = install(root);
+    assert.match(out, /pasan al proyecto/);
+    assert.match(out, /## Project/);
+    assert.match(out, /sbl-migration/);
+    assert.match(out, /sbl-release/);
+    const verify = () => {
+      const manifest = JSON.parse(file(root, '.sbl/manifest.json'));
+      assert.equal(manifest.version, JSON.parse(file(repo, 'package.json')).version);
+      assert.equal(file(root, 'docs/PRODUCT.md'), files['docs/PRODUCT.md']);
+      assert.ok(file(root, 'AGENTS.md').endsWith(files['AGENTS.md']));
+      for (const path of Object.keys(previous.files)) {
+        assert.equal(file(root, path), files[path]);
+        assert.ok(!(path in manifest.files));
+        assert.ok(!existsSync(join(root, path + '.sbl-new')));
+      }
+      if (version === '0.2.0') assert.ok(!existsSync(join(root, '.agents/skills', releaseCheck)));
+    };
+    verify();
+    const local = '.agents/skills/sbl-release/SKILL.md';
+    files[local] = 'Editado después de actualizar';
+    writeFileSync(join(root, local), files[local]);
+    assert.doesNotMatch(install(root), /pasan al proyecto/);
+    verify();
+    rmSync(join(root, local));
+    install(root);
+    assert.ok(!existsSync(join(root, local)));
+  });
+}
+
+test('un proyecto sin interfaz conserva su comando y sus skills locales en ambos agentes', () => {
+  const files = {
+    'AGENTS.md': '## Project\n\nEjecutá python3 -m unittest. Para validar el formato usá project-format.\n',
+    '.agents/skills/project-format/SKILL.md': 'Formato local',
+    '.claude/skills/project-format/SKILL.md': 'Formato local',
+  };
+  const root = project(files);
+  install(root);
+  rmSync(join(root, 'docs/UI.md'));
+  install(root);
+  assert.ok(!existsSync(join(root, 'docs/UI.md')));
+  assert.ok(file(root, 'AGENTS.md').endsWith(files['AGENTS.md']));
+  for (const agent of agents) {
+    const rel = join(agent, 'skills/project-format/SKILL.md');
+    assert.equal(file(root, rel), files[rel]);
+    assert.ok(!(rel in JSON.parse(file(root, '.sbl/manifest.json')).files));
   }
 });
 
