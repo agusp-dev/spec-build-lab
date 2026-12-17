@@ -26,14 +26,22 @@ cd spec-build-lab
 bash install.sh /path/to/your/git-project
 ```
 
-In the target project, approve the hooks in Codex with `/hooks`, complete `AGENTS.md` and the starter files in `docs/`, then describe your first change in Claude Code.
+In the target project, check both `SessionStart` and `PreToolUse` in `/hooks` and approve them in Codex. The startup message confirms only that the status script ran. If the installer reports a conflict, review the matching `.sbl-new` file before using that agent.
+
+Complete `AGENTS.md` and the starter files in `docs/`, then describe your first change in Claude Code.
+
+## Production releases
+
+The optional `sbl-release` skill prepares a `develop` → `main` pull request. Your project supplies the PR command and a GitHub Action that creates a `vX.Y.Z` tag and release from `CHANGELOG.md` after merge. Under `## Project` → `### Pase a producción` in `AGENTS.md`, document that command, migration commands if applicable, deployment and recovery steps, and expected post-deploy checks.
+
+On `develop`, ask either agent to “prepará el pase a producción”. It checks the remote and local changes before proposing a version. You approve the notes and execute the release. See the [release procedure](skills/sbl-release/SKILL.md) and [migration guide](skills/sbl-migration/SKILL.md).
 
 ## Try it without the agents
 
 Run the tests from the Spec Build Lab repository to see how the guard, session state, and installer behave.
 
 ```sh
-node --test "tests/*.test.mjs"
+npm test
 ```
 
 [Design decisions](DESIGN.md) · [Guardrails and limits](harness/.sbl/guard.mjs) · [Changelog](CHANGELOG.md)

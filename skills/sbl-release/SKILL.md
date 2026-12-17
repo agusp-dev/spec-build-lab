@@ -18,7 +18,7 @@ De la sección `## Project` de `AGENTS.md`:
 - dónde se ve el deploy de producción y cómo se vuelve al anterior;
 - los controles después del deploy, con su resultado esperado y `X.Y.Z` donde va la versión.
 
-Si falta alguno, preguntáselo al humano; no lo inventes. Si falta el comando del PR, frená: el proyecto todavía no tiene el flujo del pase (está en "Pase a producción", en el README de spec-build-lab).
+Si falta alguno, preguntáselo al humano; no lo inventes. Si falta el comando del PR, frená: el proyecto todavía no tiene el flujo del pase (consultá «Production releases» en el README de spec-build-lab).
 
 Lo demás vale para todos los proyectos:
 
@@ -30,12 +30,10 @@ Lo demás vale para todos los proyectos:
 
 Si alguno falla, frená, explicá el motivo y pasale al humano el comando exacto. No sigas hasta que lo resuelva.
 
-1. La rama es `develop` (`git branch --show-current`) y `git status --porcelain` está vacío. Si lo único sin commitear es `package.json`, `package-lock.json` o `CHANGELOG.md`, es una preparación que se repite: seguí.
-2. No hay cambios abiertos: `openspec/changes/` no tiene carpetas fuera de `archive/`. Un cambio abierto en `develop` se archiva antes del pase.
-3. `develop`, `main` y los tags están al día con GitHub. Leé el remoto con `git ls-remote origin refs/heads/develop refs/heads/main` y `git ls-remote --tags --refs origin 'v*'`. En Codex necesita red: pedí la aprobación para correrlo fuera del sandbox.
-   - El `develop` de GitHub tiene que ser `git rev-parse develop`. Si no lo es y su hash es ancestro de `develop` (`git merge-base --is-ancestor <hash> develop`), hay commits sin subir: `git push`. Si no es ancestro, GitHub tiene commits que no están acá: `git pull`. Si GitHub no tiene `develop`: `git push -u origin develop`.
-   - El `main` de GitHub tiene que ser `git rev-parse origin/main`, y cada tag remoto tiene que existir acá (`git rev-parse -q --verify refs/tags/<tag>`). Si no: `git fetch origin --tags`.
-4. Último pase: `git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main`, con formato `vX.Y.Z`. Si no hay ningún tag, es el **primer pase**: entran todos los cambios archivados, todas las migraciones y todos los commits.
+1. Desde la raíz del proyecto en `develop`, ejecutá `node .agents/skills/sbl-release/scripts/check-release.mjs` (también está en `.claude/skills/`). Es de lectura y consulta `origin` mediante `git ls-remote`. En Codex pedí aprobación para la red. Si falla, frená. Si difiere `develop`, comprobá la dirección de los cambios con `git merge-base --is-ancestor` antes de proponer un push o pull. Si falta historia local, pedí actualizarla. Nunca reemplaces tags.
+2. Si detecta una posible preparación anterior, mostrá `git diff HEAD -- package.json package-lock.json CHANGELOG.md` y el contenido completo del changelog si es nuevo. Confirmá con el humano que **todo** corresponde al mismo pase antes de seguir. Ante cualquier duda, frená y conservá los archivos. No descartes cambios ni los agregues al commit.
+3. No debe haber cambios abiertos en `openspec/changes/` fuera de `archive/`.
+4. Usá el último pase y el estado de publicación informados por el chequeo. Sólo cuentan los tags remotos `vX.Y.Z` verificados en la línea principal de `origin/main`. Los tags exclusivamente locales quedan fuera del inventario. Sólo si el chequeo indica **primer pase** entran todos los cambios, migraciones y commits.
 
 ## 2. Inventario
 
@@ -52,7 +50,7 @@ Si alguno falla, frená, explicá el motivo y pasale al humano el comando exacto
 
 La versión:
 
-- Leé la de `package.json`. Si no existe el tag `v<esa versión>`, nunca se publicó: proponé la misma, sin cambiarla. Es el caso del primer pase y el de una preparación que se repite. Si es menor o igual que el último tag, frená y preguntá.
+- Leé la de `package.json`. Si el chequeo indica que está sin publicar, proponé la misma, sin cambiarla. Es el caso del primer pase y el de una preparación que se repite. Si es menor o igual que el último tag, frená y preguntá.
 - Si ya se publicó, mientras empiece con 0, algo nuevo sube la menor y reinicia el parche (`0.2.1 → 0.3.0`); sólo correcciones suben el parche (`0.2.1 → 0.2.2`). Desde 1.0.0, Semantic Versioning: la mayor sube si deja de funcionar algo que los usuarios o las integraciones ya usaban. El paso a 1.0.0 lo decide el humano.
 
 Las novedades: una oración por novedad, en español, sobre algo que se nota al usar el producto, sin términos técnicos ni nombres de cambios. Omití lo interno. Si todo el pase es interno, escribí "Mejoras internas, sin cambios visibles.".
@@ -64,16 +62,20 @@ Mostrale al humano, en este orden:
 3. la versión, con su motivo;
 4. el borrador de las novedades.
 
+Si hay migraciones, verificá la compatibilidad del lote completo con la versión desplegada y las instrucciones para reanudar escrituras. Si una guía anterior no lo aclara, resolvelo con el humano antes de preparar el pase. Para un lote incompatible exigí una ventana coordinada que cubra todos los servicios afectados, el orden de migración y deploy, los controles y la recuperación. Si los procedimientos se contradicen o faltan pasos, frená.
+
 Frená y esperá su acuerdo explícito. Una pregunta o un comentario no son un acuerdo. No escribas nada antes.
 
 ## 4. Archivos
 
 Con la versión y las novedades acordadas:
 
-1. Si la versión cambia, corré `npm version X.Y.Z --no-git-tag-version`, que actualiza `package.json` y el lockfile sin tocar git. Sin `--no-git-tag-version`, commitea y crea el tag: el guard lo bloquea.
+1. Si la versión cambia, corré `npm version X.Y.Z --no-git-tag-version --ignore-scripts`, que actualiza `package.json` y el lockfile sin tocar git. Sin `--no-git-tag-version`, commitea y crea el tag: el guard lo bloquea.
 2. En `CHANGELOG.md`, agregá la sección `## X.Y.Z — AAAA-MM-DD`, con la fecha de hoy, arriba de las demás versiones, y las novedades como lista.
    - Si ya existe una sección de esa versión, reemplazala: nunca dos con la misma versión.
    - Si el archivo no existe, crealo con el título `# Novedades` y una línea que diga que tiene las novedades de cada versión, de la más nueva a la más vieja.
+
+3. Repetí el chequeo y revisá el diff final, incluido cualquier archivo nuevo. Verificá que coincida con el acuerdo y que la base del pase siga igual antes de proponer el commit.
 
 ## 5. To-do del pase
 
@@ -84,27 +86,28 @@ Dalo por consola, completo: acá no rige la brevedad de las respuestas. Es una l
 1. Commit y push de la preparación, nombrando sólo los archivos que cambiaron: `git add package.json package-lock.json CHANGELOG.md && git commit -m "chore: release vX.Y.Z" && git push`. Desde acá hasta el merge no se integra nada más a `develop`: el PR tiene que coincidir con las novedades acordadas.
 2. El comando del PR del proyecto, desde `develop` con el árbol limpio. Si `gh` no tiene sesión, antes `gh auth login`.
 3. Lo que los cambios del pase piden hacer en producción antes del deploy (variables, configuración, cuentas), copiado completo de sus archivos. Si no hay nada, decilo.
-4. Si el proyecto tiene comandos de migraciones, la consulta de estado en producción, aunque el pase no traiga migraciones. Resultado esperado: exactamente las migraciones nuevas del inventario, nombradas en el paso, o ninguna.
-5. Si hay migraciones, las guías de producción de los cambios del pase, copiadas completas en el orden de sus migraciones, con su SQL, sus resultados esperados y lo que citen de otras secciones. El comando de aplicar aplica todas las pendientes juntas, así que lo común va una sola vez:
-   - primero, lo que cada guía hace antes (detener escrituras, lecturas previas), salvo la consulta de estado, que es el paso 4;
-   - un solo respaldo, identificado con la versión;
-   - una sola aplicación;
-   - los controles de cada guía. No se mergea hasta que coincidan todos.
-6. Los checks del PR en verde. Si el PR no tiene checks, omití este paso.
-7. El merge del PR `develop → main`, enseguida.
+4. Esperá los checks del PR en verde si existen. Si hay comandos de migraciones, consultá el estado de producción incluso si no hay migraciones nuevas. Las pendientes deben coincidir exactamente con el inventario.
+5. Si hay migraciones, integrá las guías completas de producción en orden, incluido el SQL, los resultados esperados y lo que citen de otras secciones. La compatibilidad del lote determina cuándo se reanudan los servicios, incluso si una guía individual permite hacerlo antes.
+   - Si una migración es incompatible, abrí la ventana acordada. Aislá el tráfico y detené los procesos incompatibles, incluidos lectores y workers. Prevení reinicios y reversiones automáticas a código incompatible. Si no podés mantener el aislamiento hasta verificar el deploy, frená antes de migrar.
+   - Detené las escrituras afectadas y hacé las lecturas previas de cada guía.
+   - Hacé un único respaldo identificado con la versión y comprobá que exista.
+   - Aplicá todas las pendientes una sola vez y ejecutá los controles de cada guía. Si algún control falla, frená antes del merge.
+6. Sólo si todo el lote es compatible, reanudá las escrituras suspendidas tras verificar la base. Confirmá que el servicio funciona.
+7. Hacé el merge del PR `develop → main` según el procedimiento del proyecto. En una ventana coordinada mantené el aislamiento durante el merge y el deploy.
 
 **Después del merge**
 
 8. Esperar que termine el deploy de producción, donde lo muestra el proyecto.
-9. Los controles después del deploy del proyecto, con la versión en lugar de `X.Y.Z`, y los que traigan los cambios del pase, copiados completos. Un control que muestra la versión prueba que corre el deploy nuevo: si el build falla, el anterior sigue respondiendo bien.
-10. La Release: `gh release view vX.Y.Z` muestra las novedades acordadas. Si no existe, revisar la Action del proyecto con `gh run list --branch main --limit 3`.
-11. El cambio principal del pase, en uno a tres pasos que sólo leen: qué abrir y qué tiene que verse. Sin crear ni modificar datos en producción.
+9. En una ventana coordinada, verificá en aislamiento las versiones del servidor y los workers y su compatibilidad con el esquema. Ejecutá los controles después del deploy del proyecto, con la versión en lugar de `X.Y.Z`, y los que traigan los cambios del pase, copiados completos. Un control que muestra la versión prueba que corre el deploy nuevo: si el build falla, el anterior sigue respondiendo bien.
+10. Para un pase coordinado, después de verificar el deploy, la base y la compatibilidad de todos los procesos, reanudá servicios y escrituras según la guía. Verificá que estén operativos.
+11. La Release: `gh release view vX.Y.Z` muestra las novedades acordadas. Si no existe, revisar la Action del proyecto con `gh run list --branch main --limit 3`.
+12. El cambio principal del pase, en uno a tres pasos que sólo leen: qué abrir y qué tiene que verse. Sin crear ni modificar datos en producción.
 
 **Si algo falla**, como lista numerada:
 
 1. Antes del merge (un error al consultar o aplicar, migraciones pendientes inesperadas, un control que no coincide): no mergear, no reabrir escrituras y volver a esta conversación con la salida.
 2. Para revertir la base: el SQL inverso de cada guía, copiado completo, en el orden inverso al de las migraciones, con lo que se pierde. La otra salida es restaurar el respaldo del paso 5, que pierde lo escrito después.
-3. Si la app falla después del deploy: volver al deploy anterior como indica el proyecto y, si se migró, decidir en esta conversación si se revierte la base.
+3. Si la app falla, confirmá primero si el deploy anterior admite el esquema actual. Si es incompatible, mantené los servicios afectados detenidos y seguí la recuperación coordinada. Sólo reanudá servicios y escrituras tras verificar la combinación de código y base recuperada.
 4. Si falla la Action: el deploy no depende de ella. Revisar la causa y, si quedó el tag sin Release, decidir en esta conversación antes de reintentar.
 
 Si el humano vuelve con una falla, ayudalo desde el paso que falló, en esta misma conversación.

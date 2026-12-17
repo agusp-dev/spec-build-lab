@@ -1,11 +1,11 @@
-// Tests del guard. Correr con: node --test tests/
+// Tests del guard. Correr con: npm test
 // Cada caso simula lo que Claude Code o Codex le pasan al hook y comprueba la
 // decisión: allow (deja pasar), deny (bloquea) o ask (pregunta al humano).
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,7 +13,9 @@ const guard = new URL('../harness/.sbl/guard.mjs', import.meta.url).pathname;
 
 // Proyecto de prueba con scripts de npm.
 const project = mkdtempSync(join(tmpdir(), 'sbl-guard-'));
+after(() => rmSync(project, { recursive: true, force: true }));
 writeFileSync(join(project, 'package.json'), JSON.stringify({
+  workspaces: ['apps/*'],
   scripts: {
     build: 'tsc -b && vite build',
     lint: 'eslint .',
@@ -28,6 +30,13 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
     'release:pr': 'node scripts/release/createReleasePr.js',
   },
 }));
+for (const [name, scripts] of Object.entries({
+  api: { check: 'npm run db:reset', lint: 'eslint .', postversion: 'git push' },
+  web: { check: 'tsc', lint: 'eslint .' },
+})) {
+  mkdirSync(join(project, 'apps', name), { recursive: true });
+  writeFileSync(join(project, 'apps', name, 'package.json'), JSON.stringify({ name: '@lab/' + name, scripts }));
+}
 // Un paquete cuyo postversion pushea: `npm version` corre ese script.
 mkdirSync(join(project, 'pushes'));
 writeFileSync(join(project, 'pushes', 'package.json'), JSON.stringify({
@@ -151,6 +160,21 @@ const cases = [
   ['deny', ...bash('npm run release:pr')],
   ['deny', ...bash('npm run release')],
   ['deny', ...bash('npm run release:pr -- --dry-run')],
+  ['deny', ...bash('npm run -w @lab/api release:pr')],
+  ['deny', ...bash('npm run --workspace @lab/api release:pr')],
+  ['deny', ...bash('npm run release:pr --workspace @lab/api')],
+  ['deny', ...bash('npm --workspace=@lab/api run check')],
+  ['deny', ...bash('npm run --workspace apps/api check')],
+  ['deny', ...bash('npm run check -w @lab/web -w @lab/api')],
+  ['deny', ...bash('npm run check --workspaces')],
+  ['deny', ...bash('npm run check -w apps')],
+  ['deny', ...bash('npm run -w unknown check')],
+  ['deny', ...bash('npm version patch --no-git-tag-version -w @lab/api')],
+  ['deny', ...bash('npm version patch -- --no-git-tag-version')],
+  ['allow', ...bash('npm run -w @lab/web check')],
+  ['allow', ...bash('npm run check -w apps/web -- --workspace @lab/api')],
+  ['allow', ...bash('npm run --workspaces lint')],
+  ['allow', ...bash('npm run --workspace=@lab/api lint')],
   // Dependencias.
   ['deny', ...bash('npm install')],
   ['deny', ...bash('npm i -D zod')],

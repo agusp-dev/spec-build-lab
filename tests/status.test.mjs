@@ -1,11 +1,11 @@
-// Tests de sbl-status. Correr con: node --test tests/
+// Tests de sbl-status. Correr con: npm test
 // Cada caso arma un proyecto falso con los archivos de un cambio y comprueba
 // la fase que informa el script.
 
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -13,6 +13,7 @@ const script = new URL('../harness/.sbl/status.mjs', import.meta.url).pathname;
 
 function project(files) {
   const root = mkdtempSync(join(tmpdir(), 'sbl-status-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'openspec', 'changes', 'archive'), { recursive: true });
   for (const [path, content] of Object.entries(files)) {
     const full = join(root, path);
@@ -54,6 +55,7 @@ const DONE = PLAN_OK + G1('x', 'x') + G2('x', 'x');
 
 test('sin openspec avisa que falta instalar', () => {
   const root = mkdtempSync(join(tmpdir(), 'sbl-status-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
   assert.match(status(root), /OpenSpec no está inicializado/);
 });
 
@@ -196,6 +198,35 @@ test('grupo sin línea de checkpoint: avisa', () => {
   assert.match(out, /no tiene línea de CHECKPOINT/);
 });
 
+for (const [name, body, extra, detail] of [
+  ['plan sin grupos', PLAN_OK, {}, /no tiene grupos/],
+  ['tarea reabierta', PLAN_OK + G1(' ', 'x'), {}, /tasks.md:2 .*tareas pendientes/],
+  ['sin checkpoint', PLAN_OK + '## API\n- [x] Crear endpoint', {}, /no tiene línea de CHECKPOINT/],
+  ['sin tareas', PLAN_OK + '## API\n- [x] CHECKPOINT 1', {}, /no tiene tareas/],
+  ['grupo final vacío', DONE + '## 3. Pendiente', {}, /CP 3 de 3.*no tiene tareas/],
+  ['aprobación fuera de orden', PLAN_OK + G1('x', ' ') + G2('x', 'x'), {}, /anterior sin aprobar/],
+  ['checkpoint equivocado', PLAN_OK + G2('x', 'x'), {}, /debe tener CHECKPOINT 1/],
+  ['duplicado', DONE + '- [x] CHECKPOINT 2', {}, /repite el CHECKPOINT/],
+  ['correcciones sin revisión', DONE + FIX(' ', ' '), {}, /falta review.md/],
+  ['correcciones pendientes', DONE + FIX('x', ' '), review('x'), /REVISIÓN aprobada/],
+  ['corrección reabierta', DONE + FIX(' ', 'x'), review('x'), /Correcciones.*tareas pendientes/],
+  ['implementación reabierta', PLAN_OK + G1(' ', ' '), review('x'), /REVISIÓN aprobada/],
+]) {
+  test('estado inconsistente: ' + name, () => {
+    const root = project({ ...tasks(body), ...extra });
+    const out = status(root);
+    assert.match(out, /Fase: Estado inconsistente/);
+    assert.match(out, detail);
+    assert.doesNotMatch(out, /Listo para revisar|archiva el cambio|decile "CP/);
+    assert.equal(readFileSync(join(root, C, 'tasks.md'), 'utf8'), body);
+  });
+}
+
+test('un título que menciona correcciones sigue siendo un checkpoint normal', () => {
+  const out = status(project(tasks(PLAN_OK + G1(' ', ' ').replace('API de turnos', 'Correcciones de formato'))));
+  assert.match(out, /Implementando CP 1 de 1 — Correcciones de formato/);
+});
+
 test('propuesta con encabezados traducidos: avisa', () => {
   const out = status(project({ ...planned, [`${C}/proposal.md`]: `# Propuesta\n\n## Por qué\n\nx\n\n## What Changes\n\n- y\n\n- [x] ANÁLISIS — aprobado por el humano\n` }));
   assert.match(out, /no tiene "## Why": los encabezados de OpenSpec van en inglés/);
@@ -229,9 +260,9 @@ test('dos cambios abiertos: avisa que la regla es uno a la vez', () => {
   assert.match(out, /hay 2 cambios abiertos/);
 });
 
-test('modo sesión: incluye la línea que prueba que los hooks corren', () => {
+test('modo sesión: incluye el aviso de inicio sin certificar el guard', () => {
   const out = session(project(planned));
-  assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
+  assert.match(out, /^\[spec-build-lab\] Estado de inicio\./);
   assert.match(out, /sólo explorá/);
 });
 
@@ -241,11 +272,11 @@ test('modo sesión sin cambios abiertos: no le pide al agente que sólo explore'
   assert.doesNotMatch(out, /sólo explorá/);
 });
 
-test('si algo falla, igual imprime la línea de hooks activos', () => {
+test('si algo falla, igual imprime el aviso de inicio', () => {
   const root = project(planned);
   mkdirSync(join(root, C, 'tasks.md'));
   const out = session(root);
-  assert.match(out, /^\[spec-build-lab\] Hooks activos\./);
+  assert.match(out, /^\[spec-build-lab\] Estado de inicio\./);
   assert.match(out, /No pude leer el estado/);
   assert.match(out, /sólo explorá/);
 });

@@ -26,7 +26,7 @@
 // resuelve variables, globs, alias ni el contenido de scripts .sh. Si algo
 // falla al analizar, bloquea.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, globSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
@@ -312,32 +312,88 @@ const NPM_REGISTRY = new Set(['publish', 'unpublish', 'deprecate', 'dist-tag', '
 const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel)$/;
 const INSTALL_MSG = 'Instalar, quitar o actualizar dependencias lo hace el humano. Proponé la librería y el comando exacto (por ejemplo `npm install -D --save-exact <paquete>@<versión>`).';
 
-function checkNpm(args, ctx) {
-  let at = -1;
+// npm acepta opciones antes y después del subcomando. Lo que sigue a --
+// pertenece al comando o al script y no selecciona un workspace.
+function npmOptions(args, cwd) {
+  const selectors = [];
+  const positional = [];
+  let dir = cwd, all = false, includeRoot = false, noTag = false;
   for (let j = 0; j < args.length; j++) {
-    if (NPM_ARG.test(args[j])) { j++; continue; }
-    if (!args[j].startsWith('-')) { at = j; break; }
+    const arg = args[j];
+    if (arg === '--') { positional.push(...args.slice(j + 1)); break; }
+    if (!arg.startsWith('-')) {
+      positional.push(arg);
+      if (positional.length === 1 && ['exec', 'x'].includes(arg)) return { execArgs: args.slice(j + 1) };
+      continue;
+    }
+    const [key, inline] = arg.split(/=(.*)/s);
+    if (NPM_ARG.test(key)) {
+      const value = inline ?? args[++j];
+      if (!value) throw new Error(`Falta el valor de ${key}.`);
+      if (key === '--workspace' || key === '-w') selectors.push(value);
+      if (key === '--prefix' || key === '-C') dir = resolve(cwd, value);
+    } else if (['-ws', '--workspaces', '--workspaces=true'].includes(arg)) all = true;
+    else if (['--include-workspace-root', '--include-workspace-root=true'].includes(arg)) includeRoot = true;
+    else if (['--no-git-tag-version', '--git-tag-version=false'].includes(arg)) noTag = true;
+    else if (['--git-tag-version', '--git-tag-version=true'].includes(arg)) noTag = false;
   }
-  const sub = at === -1 ? undefined : args[at];
-  const rest = at === -1 ? [] : args.slice(at + 1);
-  const prefix = args.find((a, j) => j > 0 && /^(--prefix|-C)$/.test(args[j - 1]));
-  const dir = prefix ? resolve(ctx.cwd, prefix) : ctx.cwd;
+  return { positional, dir, selectors, all, includeRoot, noTag };
+}
+
+function npmScriptDirs({ dir, selectors, all, includeRoot }) {
+  if (!selectors.length && !all) return [dir];
+  let root = findPackageJson(dir);
+  while (root && !root.json.workspaces && dirname(root.dir) !== root.dir) {
+    root = findPackageJson(dirname(root.dir));
+  }
+  const patterns = root?.json.workspaces?.packages ?? root?.json.workspaces;
+  if (!Array.isArray(patterns)) throw new Error('No pude identificar los workspaces de npm.');
+  const dirs = new Set(includeRoot ? [root.dir] : []);
+  const missing = new Set(selectors);
+  const paths = patterns.filter((p) => !p.startsWith('!')).map((p) => join(p, 'package.json'));
+  const exclude = ['**/node_modules/**', '**/.git/**',
+    ...patterns.filter((p) => p.startsWith('!')).map((p) => join(p.slice(1), 'package.json'))];
+  for (const file of globSync(paths, { cwd: root.dir, exclude })) {
+    const path = resolve(root.dir, file);
+    const workspace = dirname(path);
+    const { name } = JSON.parse(readFileSync(path, 'utf8'));
+    if (all) dirs.add(workspace);
+    for (const selector of selectors) {
+      // npm admite el nombre, la ruta y la carpeta padre de varios paquetes.
+      const parent = resolve(root.dir, selector);
+      if (selector === name || workspace === parent || workspace.startsWith(parent + '/')) {
+        dirs.add(workspace);
+        missing.delete(selector);
+      }
+    }
+  }
+  if (missing.size || !dirs.size) throw new Error('No pude verificar los workspaces seleccionados.');
+  return dirs;
+}
+
+function checkNpm(args, ctx) {
+  const options = npmOptions(args, ctx.cwd);
+  if (options.execArgs) return checkNpx(options.execArgs, ctx, 'npm exec');
+  const [sub, value] = options.positional;
+  const script = (name) => {
+    if (!name || RISKY_SCRIPT.test(name)) return checkScript(name, options.dir, ctx);
+    for (const dir of npmScriptDirs(options)) checkScript(name, dir, ctx);
+  };
   if (NPM_INSTALL.has(sub)) return deny(INSTALL_MSG);
   if (NPM_REGISTRY.has(sub)) return deny(`\`npm ${sub}\` actúa sobre el registro de npm. Lo hace el humano.`);
-  if (sub === 'exec' || sub === 'x') return checkNpx(rest, ctx, 'npm exec');
   // Sin argumentos sólo muestra las versiones. Con uno, cambia la versión,
   // corre preversion/version/postversion y, salvo --no-git-tag-version,
   // commitea y crea el tag.
-  if (sub === 'version' && rest.some((a) => !a.startsWith('-'))) {
-    if (!args.some((a) => a === '--no-git-tag-version' || a === '--git-tag-version=false')) {
+  if (sub === 'version' && value) {
+    if (!options.noTag) {
       return deny('`npm version` sin `--no-git-tag-version` commitea y crea el tag. Usá `npm version X.Y.Z --no-git-tag-version`: el commit y el tag los hace el humano.');
     }
-    return checkScript('version', dir, ctx);
+    return script('version');
   }
   if (['test', 't', 'tst', 'start', 'stop', 'restart'].includes(sub)) {
-    return checkScript({ t: 'test', tst: 'test' }[sub] ?? sub, dir, ctx);
+    return script({ t: 'test', tst: 'test' }[sub] ?? sub);
   }
-  if (['run', 'run-script', 'rum', 'urn'].includes(sub)) return checkScript(firstPositional(rest), dir, ctx);
+  if (['run', 'run-script', 'rum', 'urn'].includes(sub)) return script(value);
 }
 
 function checkOtherPm(name, args, ctx) {

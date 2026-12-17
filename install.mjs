@@ -11,11 +11,12 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { hookWarnings } from './harness/.sbl/status.mjs';
 
 const OPENSPEC_VERSION = '2.1.1';
 const OPENSPEC_PKG = '@fission-ai/openspec';
@@ -70,20 +71,29 @@ function fail(message) {
 // --- Chequeos previos --------------------------------------------------------
 
 function checkProject() {
-  const [major] = process.versions.node.split('.').map(Number);
-  if (major < 20) fail(`spec-build-lab necesita Node.js 20 o más nuevo (tenés ${process.versions.node}).`);
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 20)) {
+    fail(`spec-build-lab necesita Node.js 22.20.0 o más nuevo (tenés ${process.versions.node}).`);
+  }
   if (!existsSync(project)) fail(`No existe la carpeta ${project}.`);
-  if (project === repo) fail('Esta es la carpeta del harness. Corré el instalador desde la carpeta de tu proyecto.');
+  if (realpathSync(project) === realpathSync(repo)) fail('Esta es la carpeta del harness. Corré el instalador desde la carpeta de tu proyecto.');
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: project, encoding: 'utf8' });
   if (top.status !== 0) {
     fail(`${project} no es un repositorio de git. Crealo con "git init" y volvé a correr el instalador.`);
   }
-  if (resolve(top.stdout.trim()) !== project) {
+  if (realpathSync(top.stdout.trim()) !== realpathSync(project)) {
     fail(`El harness se instala en la raíz del repositorio (${top.stdout.trim()}), no en una subcarpeta.`);
   }
 }
 
 // --- OpenSpec ----------------------------------------------------------------
+
+function missingOpenspecSkills() {
+  const core = ['propose', 'explore', 'apply-change', 'update-change', 'sync-specs', 'archive-change'];
+  return ['.agents', '.claude'].flatMap((agent) => core
+    .map((name) => join(agent, 'skills', 'openspec-' + name, 'SKILL.md'))
+    .filter((rel) => !read(join(project, rel))?.trim()));
+}
 
 function installOpenspec(hadOpenspecDir) {
   const pkgPath = join(project, 'package.json');
@@ -93,26 +103,32 @@ function installOpenspec(hadOpenspecDir) {
   }
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
   const declared = pkg.devDependencies?.[OPENSPEC_PKG] ?? pkg.dependencies?.[OPENSPEC_PKG];
-  const installed = existsSync(join(project, 'node_modules', OPENSPEC_PKG, 'package.json'));
+  const installedPath = join(project, 'node_modules', OPENSPEC_PKG, 'package.json');
+  const installed = JSON.parse(read(installedPath) ?? '{}').version;
 
   if (declared !== OPENSPEC_VERSION) {
     say(`· Instalando OpenSpec ${OPENSPEC_VERSION} en el proyecto…`);
     run('npm', ['install', '--save-dev', '--save-exact', `${OPENSPEC_PKG}@${OPENSPEC_VERSION}`]);
-  } else if (!installed) {
-    say('· Instalando las dependencias del proyecto (falta OpenSpec en node_modules)…');
+  } else if (installed !== OPENSPEC_VERSION) {
+    say('· Instalando las dependencias del proyecto (falta la versión fijada de OpenSpec)…');
     run('npm', ['install']);
+  }
+  if (JSON.parse(read(installedPath) ?? '{}').version !== OPENSPEC_VERSION) {
+    fail(`Falta OpenSpec ${OPENSPEC_VERSION} en node_modules.`);
   }
 
   run('npx', ['--no', 'openspec', 'config', 'set', 'telemetry.enabled', 'false'], { quiet: true });
   say('· Telemetría de OpenSpec apagada para tu usuario.');
 
-  if (!hadOpenspecDir) {
-    say('· Inicializando OpenSpec para Claude Code y Codex…');
+  if (!hadOpenspecDir || missingOpenspecSkills().length) {
+    say(hadOpenspecDir ? '· Reparando integraciones incompletas de OpenSpec…' : '· Inicializando OpenSpec para Claude Code y Codex…');
     run('npx', ['--no', 'openspec', 'init', '--tools', 'claude,codex', '--scope', 'project', '--profile', 'core', '--no-animation', '--no-copilot-cloud'], { quiet: true });
   } else if (declared !== OPENSPEC_VERSION) {
     say('· Actualizando las instrucciones de OpenSpec…');
     run('npx', ['--no', 'openspec', 'update'], { quiet: true });
   }
+  const missing = missingOpenspecSkills();
+  if (missing.length) fail(`Integración incompleta de OpenSpec. Faltan: ${missing.join(', ')}.`);
 }
 
 function checkOpenspecConfig() {
@@ -324,6 +340,9 @@ async function main() {
     for (const rel of createdDocs) say(`  · ${rel}: ${PROJECT_DOCS[rel]}`);
   }
   if (configProblem) say(`\nAtención: ${configProblem}.`);
+  const warnings = hookWarnings(project);
+  for (const warning of warnings) say(`\nAtención: ${warning}`);
+  if (warnings.length) say('Revisá los archivos conservados y sus .sbl-new antes de usar los agentes. Verificá ambos hooks en /hooks.');
 
   say('\nQué tenés que hacer ahora:');
   let step = 1;

@@ -25,14 +25,14 @@
 //  11. Revisión aprobada: "- [ ] REVISIÓN" de review.md tildada. Se archiva.
 //   Cerrado: el cambio está en openspec/changes/archive/.
 //
-// Nunca falla: si algo sale mal, igual imprime la línea de hooks activos y el error.
+// El mensaje de inicio sólo confirma la ejecución de este script.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const HEADER = '[spec-build-lab] Hooks activos.';
+const HEADER = '[spec-build-lab] Estado de inicio. La ejecución del guard no está verificada.';
 
 const args = process.argv.slice(2);
 const session = args.includes('--session');
@@ -49,7 +49,8 @@ export function parseTasks(text) {
   const plan = { found: false, done: false };
   const groups = [];
   let current = null;
-  for (const line of text.split('\n')) {
+  const problems = [];
+  for (const [i, line] of text.split('\n').entries()) {
     const heading = line.match(/^##\s+(.*)$/);
     if (heading) {
       const title = heading[1].trim();
@@ -60,7 +61,9 @@ export function parseTasks(text) {
           .replace(/^(grupo\s+\w+\s*[—–:.-]\s*|\d+[.)]\s*)/i, '')
           .trim(),
         humanTest: flag ? /^s/i.test(flag[1]) : null,
-        fixes: /correcciones/i.test(title),
+        fixes: /^Correcciones\s*(?:\(prueba humana:[^)]*\))?$/i.test(title),
+        numbered: /^\d+[.)]\s/.test(title),
+        line: i + 1,
         tasks: 0,
         done: 0,
         checkpoint: null,
@@ -72,16 +75,21 @@ export function parseTasks(text) {
     if (!box) continue;
     const [, mark, label] = box;
     if (/^PLAN\b/.test(label)) {
+      if (plan.found) problems.push(`tasks.md:${i + 1} repite la casilla PLAN.`);
       plan.found = true;
       plan.done = isChecked(mark);
     } else if (current && /^CHECKPOINT\b/.test(label)) {
+      if (current.checkpoint !== null) problems.push(`tasks.md:${i + 1} repite el CHECKPOINT del grupo.`);
+      current.id = label.match(/^CHECKPOINT\s+(\S+)/)?.[1];
       current.checkpoint = isChecked(mark);
     } else if (current) {
       current.tasks += 1;
       if (isChecked(mark)) current.done += 1;
+    } else {
+      problems.push(`tasks.md:${i + 1} tiene una casilla fuera de un grupo.`);
     }
   }
-  return { plan, groups: groups.filter((g) => g.tasks > 0 || g.checkpoint !== null) };
+  return { plan, problems, groups: groups.filter((g) => g.tasks || g.checkpoint !== null || g.fixes || g.numbered || g.humanTest !== null) };
 }
 
 // --- Fase de un cambio -------------------------------------------------------
@@ -149,14 +157,31 @@ export function changeState(dir) {
   if (!existsSync(tasksPath)) {
     return state('Planificando', 'Falta el plan (tasks.md).', 'Claude Code escribe el plan por checkpoints.');
   }
-  const { plan, groups } = parseTasks(readFileSync(tasksPath, 'utf8'));
+  const { plan, groups, problems } = parseTasks(readFileSync(tasksPath, 'utf8'));
   const work = groups.filter((g) => !g.fixes);
-  const fixes = groups.filter((g) => g.fixes).at(-1) ?? null;
-  for (const [i, g] of work.entries()) {
-    if (g.checkpoint === null) notes.push(`El ${groupLabel(g, i, work.length)} no tiene línea de CHECKPOINT.`);
+  const fixes = groups.find((g) => g.fixes);
+  const reviewPath = join(dir, 'review.md');
+  const review = approval(reviewPath, 'REVISI[ÓO]N');
+  if (!work.length) problems.push('tasks.md no tiene grupos de implementación (títulos "## …").');
+  let pending = false;
+  for (const [i, g] of groups.entries()) {
+    const where = `tasks.md:${g.line} (${groupLabel(g, i, work.length)})`;
+    const id = g.fixes ? 'C' : String(i + 1);
+    if (g.fixes && i !== groups.length - 1) problems.push(`${where} debe ser el único grupo final de correcciones.`);
+    if (!g.tasks) problems.push(`${where} no tiene tareas.`);
+    if (g.checkpoint === null) problems.push(`${where} no tiene línea de CHECKPOINT.`);
+    else if (g.id !== id) problems.push(`${where} debe tener CHECKPOINT ${id}.`);
+    if (g.checkpoint && g.done < g.tasks) problems.push(`${where} tiene tareas pendientes con el checkpoint aprobado.`);
+    if (g.checkpoint && pending) problems.push(`${where} tiene un checkpoint anterior sin aprobar.`);
+    if (!g.checkpoint || g.done < g.tasks) pending = true;
   }
-  if (fixes && fixes.checkpoint === null) notes.push('El grupo Correcciones no tiene línea de CHECKPOINT.');
-  if (!work.length) notes.push('tasks.md no tiene grupos (títulos "## …").');
+  if (fixes && !existsSync(reviewPath)) problems.push('Hay correcciones en tasks.md pero falta review.md.');
+  if (review && (pending || !plan.done)) problems.push('review.md tiene la REVISIÓN aprobada con trabajo pendiente en tasks.md.');
+  if (problems.length) {
+    notes.push(...problems);
+    return state('Estado inconsistente', 'Revisá las casillas indicadas.',
+      'Frená y resolvé con el humano las inconsistencias en tasks.md y, si corresponde, review.md. Conservá las aprobaciones hasta que confirme qué reabrir.');
+  }
   const approved = work.filter((g) => g.checkpoint === true).length;
   const progress = work.length ? `Checkpoints aprobados: ${approved} de ${work.length}.` : null;
 
@@ -199,7 +224,6 @@ export function changeState(dir) {
   }
 
   // Revisión.
-  const reviewPath = join(dir, 'review.md');
   if (!existsSync(reviewPath)) {
     return state(
       'Listo para revisar',
@@ -208,7 +232,6 @@ export function changeState(dir) {
       progress,
     );
   }
-  const review = approval(reviewPath, 'REVISI[ÓO]N');
   if (review === null) notes.push('review.md no tiene la línea "- [ ] REVISIÓN — aprobada por el humano".');
   if (review) {
     return state(
@@ -236,6 +259,40 @@ export function changeState(dir) {
 }
 
 // --- Proyecto ----------------------------------------------------------------
+
+// Sólo inspecciona las definiciones locales. La confianza y las aprobaciones
+// pertenecen a cada agente y no se pueden deducir de estos archivos.
+export function hookWarnings(projectRoot) {
+  const warnings = [];
+  for (const script of ['guard.mjs', 'status.mjs']) {
+    if (!existsSync(join(projectRoot, '.sbl', script))) warnings.push(`Falta .sbl/${script}.`);
+  }
+  for (const [agent, file, tools] of [
+    ['codex', '.codex/hooks.json', ['Bash', 'apply_patch']],
+    ['claude', '.claude/settings.json', ['Bash', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep']],
+  ]) {
+    try {
+      const config = JSON.parse(readFileSync(join(projectRoot, file), 'utf8'));
+      if (config.disableAllHooks) warnings.push(`${file} deshabilita los hooks.`);
+      const has = (event, command, tool) => config.hooks?.[event]?.some((group) =>
+        (!tool || !group.matcher || new RegExp(group.matcher).test(tool)) &&
+        group.hooks?.some((h) => h.type === 'command' && command.test(h.command)));
+      if (!has('SessionStart', /\.sbl\/status\.mjs["']?\s+--session\b/)) {
+        warnings.push(`${file} sin SessionStart reconocible para status.mjs.`);
+      }
+      const guard = agent === 'codex' ? /\.sbl\/guard\.mjs["']?\s+codex\b/ : /\.sbl\/guard\.mjs["']?\s+claude\b/;
+      const missing = tools.filter((tool) => !has('PreToolUse', guard, tool));
+      if (missing.length) warnings.push(`${file} sin guard PreToolUse reconocible para ${missing.join(', ')}.`);
+    } catch {
+      warnings.push(`No se pudo verificar la configuración de hooks de ${file}.`);
+    }
+  }
+  const toml = join(projectRoot, '.codex', 'config.toml');
+  if (existsSync(toml) && /^\s*(?:features\.)?hooks\s*=\s*false\b/m.test(readFileSync(toml, 'utf8'))) {
+    warnings.push('.codex/config.toml deshabilita los hooks.');
+  }
+  return warnings;
+}
 
 function listChanges(changesDir) {
   if (!existsSync(changesDir)) return [];
@@ -273,7 +330,7 @@ function gitInfo(cwd) {
 
 // Devuelve las líneas del estado y los cambios abiertos.
 export function report(projectRoot) {
-  const lines = [];
+  const lines = hookWarnings(projectRoot).map((warning) => `Ojo: ${warning} Revisá /hooks antes de trabajar con ese agente.`);
   const changesDir = join(projectRoot, 'openspec', 'changes');
   if (!existsSync(join(projectRoot, 'openspec'))) {
     lines.push('OpenSpec no está inicializado en este proyecto. Corré el install.sh de spec-build-lab.');
@@ -327,7 +384,7 @@ function main() {
   }
   const out = [];
   if (session) {
-    out.push(`${HEADER} Estado del proyecto:`);
+    out.push(HEADER);
     out.push(...lines.map((l) => (l ? `  ${l}` : l)));
     out.push('');
     out.push('Para el agente: en tu primer mensaje, mostrale al humano la fase y el siguiente paso.');

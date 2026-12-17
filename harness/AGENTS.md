@@ -4,7 +4,8 @@
 Este proyecto trabaja con OpenSpec y el harness spec-build-lab. Acá va sólo lo que tenés que hacer; el detalle de cada fase te lo da OpenSpec cuando la trabajás.
 
 ### Al empezar
-- La sesión arranca con el mensaje `[spec-build-lab] Hooks activos` y el estado del cambio. Si no lo ves, frená y decile al humano: "Los hooks del harness no están activos: en Codex abrí `/hooks` y aprobalos; en Claude Code revisá `/hooks`".
+- La sesión arranca con `[spec-build-lab] Estado de inicio`. Eso confirma sólo el inicio. Si falta el mensaje o hay una advertencia de hooks para tu agente, frená y pedí revisar en `/hooks` tanto SessionStart como PreToolUse y aprobarlos en Codex.
+- Ante un estado inconsistente, señalá los archivos y las casillas en conflicto. Esperá la decisión del humano antes de reabrir tareas o avanzar de fase.
 - Mostrale al humano la fase y el siguiente paso. Para volver a consultarlo: `node .sbl/status.mjs`.
 
 ### Ciclo

@@ -67,6 +67,7 @@ El estado se deduce de los archivos del cambio, no de un archivo de estado ni de
 
 | En los archivos | Fase |
 |---|---|
+| Plan sin grupos, checkpoint inválido o aprobado con tareas pendientes, o revisión aprobada con trabajo pendiente | Estado inconsistente. Revisar las casillas con el humano antes de continuar |
 | Faltan la propuesta o los escenarios | Analizando |
 | `ANÁLISIS` sin tildar | Análisis para aprobar |
 | Falta `tasks.md` | Planificando |
@@ -127,7 +128,7 @@ Cuando un comando se bloquea, el agente le pasa al humano el comando exacto para
 - **OpenSpec va por proyecto**, como `devDependency` con versión exacta. No hay instalación global. `install.sh`:
   1. crea `package.json` si no existe;
   2. corre `npm install`;
-  3. la primera vez, corre `openspec init --tools claude,codex --scope project`;
+  3. la primera vez o cuando faltan skills del perfil core, corre `openspec init --tools claude,codex --scope project` y verifica ambas integraciones;
   4. cuando cambia la versión, corre `openspec update`.
 - **Telemetría de OpenSpec apagada.** `install.sh` corre `npx --no openspec config set telemetry.enabled false`, que la apaga para el usuario en esa PC (`~/.config/openspec/config.json`). Eso cubre al humano y a los dos agentes.
 - **`CLAUDE.md` con una sola línea, `@AGENTS.md`.** Claude Code lee `AGENTS.md` sólo si no hay un `CLAUDE.md`, y `/init` crea uno. El import deja las dos cosas funcionando.
@@ -180,8 +181,8 @@ El pase publica `develop` en `main`. Lo prepara un agente con la skill `sbl-rele
 - **Cómo arranca.** El humano dice "prepará el pase a producción" (o "el pasaje") en una sesión nueva de Claude Code o de Codex, en `develop`. Es lo mismo que `/sbl-release` en Claude Code o `$sbl-release` en Codex. La frase está en la tabla de `AGENTS.md`, que los dos agentes leen siempre. En Codex, la frase sola no alcanzaría: Codex elige una skill por su nombre, no por su descripción.
 - **El agente** comprueba `develop`, arma el inventario, acuerda con el humano la versión y las novedades, actualiza `package.json` (`npm version X.Y.Z --no-git-tag-version`) y `CHANGELOG.md`, y da el to-do por consola. **El humano** hace el commit, el push, el PR, las migraciones, el merge y los controles.
 - **Chequeos:**
-  - la rama es `develop`, el árbol está limpio y no hay cambios abiertos;
-  - `develop`, `main` y los tags coinciden con GitHub. El agente lo compara con `git ls-remote`, que lee el remoto sin escribir en `.git`. Si difieren, le pasa al humano el `push`, `pull` o `fetch` que haga falta.
+  - la rama es `develop` y no hay cambios abiertos. Si hay una preparación anterior, el script de la skill comprueba que sólo cambien las versiones del paquete y el lockfile o la sección correspondiente del changelog. El humano confirma el diff antes de continuar.
+  - `scripts/check-release.mjs` de la skill lee `origin` con `git ls-remote`, verifica las ramas y compara los objetos de los tags de versión. Para el inventario toma el tag publicado más reciente siguiendo el primer padre de `origin/main`. Los tags exclusivamente locales se ignoran.
 - **Inventario,** desde el último tag `vX.Y.Z` de `origin/main`:
   - las carpetas nuevas de `openspec/changes/archive/`, cuyos archivos se leen enteros;
   - los commits que no pertenecen a un cambio;
@@ -194,7 +195,7 @@ El pase publica `develop` en `main`. Lo prepara un agente con la skill `sbl-rele
   - **después del merge:** deploy, controles con la versión, la Release y el cambio principal;
   - **si algo falla:** qué hacer en cada caso.
 
-  Las guías de producción se copian completas, con lo que citan. La consulta de estado, el respaldo y la aplicación van una sola vez, porque el comando de aplicar aplica todas las pendientes juntas.
+  Las guías de producción se copian completas, con lo que citan. La consulta de estado, el respaldo y la aplicación van una sola vez, porque el comando de aplicar aplica todas las pendientes juntas. Si el lote es incompatible con la aplicación anterior, se acuerda una ventana de mantenimiento. Sólo se reanudan los servicios afectados tras comprobar la base y el nuevo deploy.
 - **Genérico y propio del proyecto.** La skill fija las ramas (`develop → main`), los tags `vX.Y.Z` y el formato `## X.Y.Z — AAAA-MM-DD` de `CHANGELOG.md`. La sección `## Project` de `AGENTS.md` da:
   - el comando del PR;
   - los comandos de migraciones de producción;
@@ -229,7 +230,7 @@ Probado con Codex CLI 0.169 y Claude Code 2.1.332 en una carpeta descartable, m�
 - **Revisión de hooks.** Aunque el proyecto sea confiable, cada hook tiene que aprobarse con `/hooks`. La aprobación queda atada a la definición del hook en `hooks.json` (el comando), no al contenido del script que llama: al actualizar `guard.mjs` o `status.mjs`, los hooks siguieron aprobados (verificado en la prueba en vivo). Un hook sin aprobar no corre y no avisa.
   - Por eso el guard no deja que los agentes escriban en los archivos de control (ver la tabla de reglas).
 - **Salida de `SessionStart`.** Tiene que ser JSON válido (`hookSpecificOutput.additionalContext`). Con texto suelto que empieza con `[`, Codex muestra "hook returned invalid session start JSON output" y descarta el mensaje (verificado). Claude Code acepta el mismo formato.
-  - Consecuencia: `install.sh` le avisa al humano que abra Codex y apruebe los hooks con `/hooks`. Además, el hook de inicio siempre imprime el estado (`sbl-status`). Si un agente arranca sin ese mensaje, la regla en `AGENTS.md` (que Codex lee siempre, aunque los hooks estén apagados) es frenar y decirle al humano: "Los hooks del harness no están activos: abrí `/hooks` en Codex y aprobalos".
+  - El instalador y el estado revisan las definiciones locales de los hooks. El mensaje de inicio sólo confirma la ejecución de `status.mjs`. Si falta o hay una advertencia para el agente en uso, corresponde frenar y revisar SessionStart y PreToolUse en `/hooks`. La aprobación efectiva se comprueba en el agente.
 - **`deny` funciona.** El `PreToolUse` con `permissionDecision: "deny"` bloquea el comando, y el agente ve el motivo. Lo que recibe el hook es `tool_name: "Bash"` y `tool_input.command` como texto.
 - **`ask` no funciona.** El comando corre igual, sin preguntar. En Codex sólo se puede bloquear.
 - **El inicio de sesión inyecta contexto.** Lo que el hook `SessionStart` imprime le llega al agente.
