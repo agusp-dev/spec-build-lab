@@ -53,6 +53,26 @@ const G2 = (t, cp) => `## 2. Pantalla de turnos   (prueba humana: sí)\n- [${t}]
 const FIX = (t, cp) => `## Correcciones   (prueba humana: sí)\n- [${t}] C.1 Validar fecha\n- [${cp}] CHECKPOINT C — aprobado por el humano\n`;
 const DONE = PLAN_OK + G1('x', 'x') + G2('x', 'x');
 
+test('el ejemplo reproduce la espera del CP 2 y la revisión aprobada', () => {
+  const name = 'add-quantity-validation';
+  const dir = `openspec/changes/${name}`;
+  const example = (file) => readFileSync(new URL(`../examples/${name}/${file}`, import.meta.url), 'utf8');
+  const plan = example('tasks.md');
+  const root = project({
+    [`${dir}/proposal.md`]: example('proposal.md'),
+    [`${dir}/specs/quantity-validation/spec.md`]: example('specs/quantity-validation/spec.md'),
+    [`${dir}/tasks.md`]: plan.replace('[x] CHECKPOINT 2', '[ ] CHECKPOINT 2'),
+  });
+  const pending = status(root);
+  assert.match(pending, /Esperando tu aprobación del CP 2 de 2/);
+  const excerpt = pending.match(/^Fase: .*\nCheckpoints aprobados: .*\nSiguiente: .*$/m);
+  assert.ok(excerpt && example('README.md').includes(excerpt[0]));
+
+  writeFileSync(join(root, dir, 'tasks.md'), plan);
+  writeFileSync(join(root, dir, 'review.md'), example('review.md'));
+  assert.match(status(root), /Fase: Revisión aprobada/);
+});
+
 test('sin openspec avisa que falta instalar', () => {
   const root = mkdtempSync(join(tmpdir(), 'sbl-status-'));
   after(() => rmSync(root, { recursive: true, force: true }));

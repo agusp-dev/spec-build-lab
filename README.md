@@ -1,24 +1,29 @@
 # Spec Build Lab
 
-A development harness for **Claude Code and Codex** built on [OpenSpec](https://github.com/Fission-AI/OpenSpec). It records plans, progress, and approvals in Git-tracked files so each agent can pick up where the last session ended.
+A development harness for **Claude Code and Codex** built on [OpenSpec](https://github.com/Fission-AI/OpenSpec). It keeps acceptance criteria, tasks, and approvals in Markdown so you can switch agents or resume work in a fresh session.
 
-I built it while developing **Jemolab**, a production management app for a dental lab. I wanted to switch agents without having to explain the same feature twice.
+I built Spec Build Lab while developing **Jemolab**, a production management app for a dental lab. I use it there to plan a feature with Claude Code, build it with Codex, and review the result against the original requirements.
+
+[Walk through a two-checkpoint change](examples/add-quantity-validation/README.md) · [Design decisions](DESIGN.md) · [Changelog](CHANGELOG.md)
 
 ## How it works
 
-1. **Plan.** Claude Code drafts acceptance scenarios and breaks the change into checkpoints. You approve the plan.
-2. **Build.** Codex implements and tests one checkpoint at a time, then waits for your approval.
-3. **Review.** A fresh Claude Code session checks the implementation against the spec. You decide what to fix and when to merge.
+```mermaid
+flowchart LR
+    A["Claude Code<br/>Scenarios"] -->|You approve| B["Claude Code<br/>Plan"]
+    B -->|You approve| C["Codex<br/>Build and test"]
+    C -->|Approve and repeat| C
+    C -->|All checkpoints approved| D["Claude Code<br/>Review in a new session"]
+    D -->|You approve| E["Archive<br/>Update specs"]
+```
 
-Run `node .sbl/status.mjs` in your project to see what’s next. If the API is finished but still awaiting approval, the next session picks up there before starting the UI.
+Each scenario gets an automated test. You approve each checkpoint, choose which review findings to fix, and control commits and releases. For a small edit that leaves behavior unchanged, you can ask Codex to go straight to implementation and tests.
 
-Hooks help prevent accidental Git writes, dependency changes, and deployments. You keep control of commits and releases.
+Run `node .sbl/status.mjs` in your project to see where to resume. If the API tests pass but you haven't approved that checkpoint, the next session waits before starting the UI.
 
 ## Quick start
 
-Requires Git, Bash, Node.js 22.20.0+, npm, Claude Code, and Codex CLI. Agent instructions and approval prompts are in Spanish.
-
-The installer adds OpenSpec to your project and disables OpenSpec telemetry for your user account. It creates a private `package.json` if needed. Your application can use a different language and test runner.
+Requires Git, Bash, Node.js 22.20.0+, npm, Claude Code, and Codex CLI. Agent instructions and approval phrases are in Spanish.
 
 ```sh
 git clone https://github.com/agusp-dev/spec-build-lab.git
@@ -26,29 +31,38 @@ cd spec-build-lab
 bash install.sh /path/to/your/git-project
 ```
 
-In the target project, check both `SessionStart` and `PreToolUse` in `/hooks` and approve them in Codex. The startup message confirms only that the status script ran. If the installer reports a conflict, review the matching `.sbl-new` file before using that agent.
+The installer adds OpenSpec as a pinned development dependency, creates a private `package.json` if needed, and disables OpenSpec telemetry for your user account.
 
-Complete `AGENTS.md` and the starter files in `docs/`, then describe your first change in Claude Code.
+1. Review any `.sbl-new` conflicts. In the target project, check `SessionStart` and `PreToolUse` in `/hooks` for both agents. Trust the project and approve the hooks in Codex.
+2. Fill in the starter documents in `docs/` and the `## Project` section of `AGENTS.md`. Remove `docs/UI.md` if the product has no UI.
+3. Describe a change in Claude Code. Review the proposal and scenarios before saying `análisis aprobado`.
 
-## Project commands and skills
+## Adapt it to your project
 
-Use the existing `## Project` section in `AGENTS.md` to tell both agents how to test your product. Here’s an example for a Python CLI.
+Keep test commands, local procedures, and skill triggers under `## Project`. The installer preserves this section on updates.
+
+### Example for a Python CLI
 
 ```markdown
 ## Project
 
 - Run `python3 -m unittest` from the repository root.
-- For a functional check, run the CLI on a temporary copy of the sample file.
-  Check the output and remove the copy after the test.
+- Test the CLI on a temporary copy of the sample file. Check the output and delete the copy.
 ```
 
-If no test command is specified, agents use `npm test` only in npm projects with a working test script. Otherwise they ask. You can delete `docs/UI.md` if the product has no UI.
+## Limits
 
-### Upgrading from 0.2.x
+- One open change at a time. Approvals are recorded in editable files and depend on agents following the instructions.
+- [Hooks](harness/.sbl/guard.mjs) block known risky operations such as Git writes, dependency installs, and deployments. They cannot guarantee isolation. The startup message only confirms the status script ran.
+- Your project owns migrations and production procedures.
 
-Run the installer again. It keeps existing `sbl-migration` and `sbl-release` files in place, including local changes and helper scripts. Your project now maintains them. Fresh installs include only `sbl-review` alongside OpenSpec’s skills.
+Run `npm test` in this repository to check the harness itself.
 
-To keep using the old procedures, add the applicable triggers under `## Project`, outside the managed block. Check both `.agents/skills/` and `.claude/skills/`. A direct upgrade from 0.2.0 preserves that version’s procedures without the 0.2.1 fixes.
+## Upgrading from 0.2.x
+
+Rerun the installer. Existing `sbl-migration` and `sbl-release` files, including local edits and helper scripts, stay in place under your project's control. A direct upgrade from 0.2.0 retains the old procedures without the 0.2.1 fixes. Check both `.agents/skills/` and `.claude/skills/`.
+
+To keep the triggers, add the relevant lines under `## Project`.
 
 ```markdown
 - For data model changes, use sbl-migration during planning and implementation.
@@ -56,14 +70,4 @@ To keep using the old procedures, add the applicable triggers under `## Project`
 - When I say “prepará el pase a producción”, use sbl-release.
 ```
 
-Test scripts now receive the same guard checks as other scripts. A test command in `AGENTS.md` does not authorize a blocked operation. See the [upgrade notes](CHANGELOG.md) for details.
-
-## Try it without the agents
-
-Run the tests from the Spec Build Lab repository to see how the guard, session state, and installer behave.
-
-```sh
-npm test
-```
-
-[Design decisions](DESIGN.md) · [Guardrails and limits](harness/.sbl/guard.mjs) · [Changelog](CHANGELOG.md)
+Test scripts now receive the same guard checks as other scripts. See the [upgrade notes](CHANGELOG.md) for details.

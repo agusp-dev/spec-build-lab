@@ -9,10 +9,10 @@ Revisás un cambio que implementó otro agente. Sólo escribís `review.md`, el 
 
 ## Qué leer
 
-1. `node .sbl/status.mjs`: confirmá la fase y el nombre del cambio.
+1. Confirmá la fase y el cambio con el estado de inicio o, si cambió, con `node .sbl/status.mjs`.
 2. Del cambio (`openspec/changes/<cambio>/`): `proposal.md`, los escenarios de `specs/`, `design.md` si existe, y `tasks.md`. Del proyecto: `docs/PRODUCT.md`, `docs/CONVENTIONS.md` y, si el cambio toca la interfaz, `docs/UI.md`.
 3. El código: `git diff <base>`, donde `<base>` es el hash anotado debajo de la línea PLAN de `tasks.md`. Incluye lo commiteado y lo que no. Sumá los archivos nuevos sin seguimiento que lista `git status --porcelain` (líneas `??`). Si no hay base anotada, pedísela al humano.
-4. Leé `## Project` de `AGENTS.md` y los procedimientos locales aplicables. Ejecutá las pruebas según «Procedimientos y pruebas» de ese archivo y corré `npx --no openspec validate <cambio> --strict`. Documentá los comandos y resultados. Si queda una verificación pendiente, informala y frená sin emitir un veredicto favorable.
+4. Seguí «Procedimientos y pruebas» de `AGENTS.md` y corré `npx --no openspec validate <cambio> --strict`. Registrá comandos y resultados. Si queda alguna verificación pendiente, informala y frená sin emitir un veredicto favorable.
 
 ## Qué reportar
 
@@ -57,7 +57,7 @@ Base: <hash> + cambios sin commitear. Pruebas: <comandos ejecutados y resultados
 - [ ] REVISIÓN — aprobada por el humano
 ```
 
-Si no hay problemas, en **Problemas** escribí "No se encontraron problemas." Al terminar, dale al humano el veredicto y la lista de problemas en una línea cada uno, y esperá su decisión.
+Si no hay problemas, escribí "No se encontraron problemas." en **Problemas**. En consola, resumí el veredicto y cada hallazgo en una línea. Dejá la tabla y la evidencia en `review.md`. Esperá la decisión del humano.
 
 ## Decisión del humano
 

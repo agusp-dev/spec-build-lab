@@ -4,6 +4,14 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.4.0 — 2026-12-17
+
+- Los agentes consultan el contexto antes de preguntar, agrupan las dudas pendientes y resumen las entregas en consola. Se mantienen las aprobaciones y verificaciones.
+- La guía pide incluir `## Purpose` al definir capacidades nuevas para que la spec archivada tenga un propósito explícito.
+- El [ejemplo de validación de cantidades](examples/add-quantity-validation/README.md) muestra un cambio desde la propuesta hasta la revisión. El [diseño](DESIGN.md) explica cómo se retoma el trabajo entre sesiones.
+
+**Al actualizar**, volvé a ejecutar el instalador para recibir las instrucciones nuevas y revisá los conflictos `.sbl-new` si aparecen.
+
 ## 0.3.0 — 2026-12-17
 
 - El proyecto define en `## Project` de `AGENTS.md` los comandos, tipos de pruebas, entorno y procedimientos funcionales. La planificación, la implementación y la revisión siguen esas indicaciones.
