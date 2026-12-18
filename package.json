@@ -1,13 +1,13 @@
 {
   "name": "spec-build-lab",
-  "version": "0.2.0",
+  "version": "0.4.2",
   "private": true,
   "description": "Harness para desarrollar con Claude Code y Codex sobre OpenSpec, por checkpoints y con aprobaciones del dev.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.20.0"
   },
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test \"tests/*.test.mjs\""
   }
 }

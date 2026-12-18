@@ -5,8 +5,7 @@
 # en sólo lectura.
 sandbox_mode = "workspace-write"
 
-# Lo que necesita salir del sandbox (npm test, levantar la app) se pide cada
-# vez, y lo aprueba el humano, no un revisor automático.
+# Las operaciones que requieren salir del sandbox se consultan con el humano.
 approval_policy = "on-request"
 approvals_reviewer = "user"
 

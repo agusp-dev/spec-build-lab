@@ -1,49 +1,41 @@
 schema: spec-driven
 
-# spec-build-lab: reglas por fase. OpenSpec le pasa al agente sólo las de la
-# fase que está trabajando. Las reglas que valen siempre están en AGENTS.md.
-
-# Contexto del proyecto: va en todas las fases. Agregá sólo lo que un agente
-# no puede deducir leyendo el código.
+# AGENTS.md contiene las reglas comunes. OpenSpec entrega éstas por fase.
 context: |
-  Escribí los artefactos en español. Los nombres de capacidades, carpetas y archivos van en inglés.
-  Los encabezados y palabras clave del formato de OpenSpec quedan en inglés, tal como vienen en las plantillas: OpenSpec los lee para validar y archivar. Por ejemplo: "## Why", "## What Changes", "## ADDED Requirements", "### Requirement:", "#### Scenario:", SHALL/MUST y GIVEN/WHEN/THEN.
+  Escribí en español. Usá inglés para los nombres de capacidades, carpetas y archivos.
+  Conservá los encabezados y palabras clave de OpenSpec en inglés (## Why, ## What Changes, ## ADDED Requirements, ### Requirement:, #### Scenario:, SHALL/MUST y GIVEN/WHEN/THEN).
 
 rules:
   proposal:
-    - 'Antes de analizar, leé docs/PRODUCT.md y, si el cambio toca la interfaz, docs/UI.md. Si el cambio contradice PRODUCT.md o necesita modificarlo, planteálo como duda y proponé el texto; no lo cambies sin aprobación.'
-    - 'Terminá proposal.md con la línea "- [ ] ANÁLISIS — aprobado por el humano". Tildala sólo cuando el humano diga "análisis aprobado".'
-    - 'El análisis son proposal.md y los escenarios (specs/). Escribí los dos antes de pedir la aprobación; design.md y tasks.md vienen después, en el plan.'
-    - 'Antes de pedir la aprobación, corré `npx --no openspec validate <cambio> --strict` y corregí lo que marque.'
-    - 'Al crear el cambio, proponé al humano su rama, con el mismo nombre que la carpeta del cambio: `git switch -c <cambio>`. Lo que no está commiteado pasa a la rama nueva.'
+    - 'Leé docs/PRODUCT.md y, si hay interfaz afectada, docs/UI.md. Si hace falta cambiar PRODUCT.md, planteá el conflicto y proponé el texto para aprobación.'
+    - 'Al crear el cambio, proponé la rama homónima con `git switch -c <cambio>`. Los cambios sin commitear pasan a esa rama.'
+    - 'Escribí proposal.md y los escenarios de specs/. Cerrá proposal.md con "- [ ] ANÁLISIS — aprobado por el humano". Esperá la aprobación del análisis antes de escribir design.md y tasks.md.'
+    - 'Antes de pedir aprobación, corré `npx --no openspec validate <cambio> --strict` y corregí los errores.'
   specs:
-    - 'Cada escenario tiene que poder convertirse en al menos un test automatizado. Usá datos y resultados concretos (valores, mensajes, códigos de respuesta).'
+    - 'Para una capacidad nueva, escribí su propósito en `## Purpose` antes de `## ADDED Requirements`. OpenSpec lo copia a la spec al archivar.'
+    - 'Cada escenario debe poder convertirse en un test automatizado. Incluí entradas y resultados concretos, como valores, mensajes o códigos de respuesta.'
   design:
-    - 'Las decisiones respetan docs/CONVENTIONS.md. Si una convención no sirve para este cambio, planteálo como duda en lugar de apartarte.'
-    - 'Si el cambio modifica la base de datos, seguí la skill sbl-migration.'
-    - 'Si el cambio no necesita diseño, escribí igual design.md con una línea que diga por qué. Así OpenSpec no lo da por pendiente al archivar.'
+    - 'Seguí docs/CONVENTIONS.md y los procedimientos de `## Project` en AGENTS.md. Consultá cualquier conflicto con las convenciones.'
+    - 'Si no hace falta diseño, explicalo en una línea en design.md para que OpenSpec lo registre al archivar.'
   tasks:
-    - 'Empezá tasks.md con la línea "- [ ] PLAN — aprobado por el humano". Tildala sólo cuando el humano diga "plan aprobado", y anotá debajo "Base: <hash>" con el resultado de `git rev-parse HEAD`. La revisión compara contra ese commit.'
-    - 'Cada grupo es un checkpoint. Su título lleva la prueba humana, "## N. Nombre (prueba humana: sí)" o "(prueba humana: no)", y el grupo termina con "- [ ] CHECKPOINT N — aprobado por el humano".'
-    - 'Prueba humana: sí, si el grupo tiene UI o cambia un flujo que usa el humano. No, si es interno y lo cubren los tests. El humano lo confirma al aprobar el plan.'
-    - 'Cada grupo incluye los tests de sus escenarios. Los de API son obligatorios; los de componentes, cuando la UI tiene lógica.'
-    - 'Los cambios de base de datos se escriben a mano (esquema, SQL de la migración y guía), según la skill sbl-migration. Ninguna tarea corre comandos que se conecten a una base real.'
-    - 'Antes de pedir la aprobación del plan, corré `npx --no openspec validate <cambio> --strict` y corregí lo que marque.'
-    - 'Las correcciones de la revisión van en un grupo final "## Correcciones (prueba humana: sí|no)" que termina con "- [ ] CHECKPOINT C — aprobado por el humano".'
+    - 'Empezá tasks.md con "- [ ] PLAN — aprobado por el humano". Al aprobarse el plan, anotá debajo "Base: <hash>" con el resultado de `git rev-parse HEAD` para la revisión.'
+    - 'Cada grupo empieza con "## N. Nombre (prueba humana: sí|no)" y termina con "- [ ] CHECKPOINT N — aprobado por el humano".'
+    - 'Usá "sí" si hay UI o cambia un flujo de usuario y "no" si el grupo es interno y lo cubren los tests. El humano lo confirma al aprobar el plan.'
+    - 'Asigná al menos un test automatizado por escenario en su grupo. Incluí las pruebas y controles de `## Project` y separá las acciones reservadas al humano.'
+    - 'Antes de pedir aprobación, corré `npx --no openspec validate <cambio> --strict` y corregí los errores.'
 
 operations:
   apply:
     guidance:
-      - 'Si la línea PLAN no está tildada, no implementes y avisale al humano.'
-      - 'Implementá un solo grupo por vez, el primero con el CHECKPOINT sin tildar.'
-      - 'Seguí docs/CONVENTIONS.md y, en la interfaz, docs/UI.md. Si una convención choca con la tarea, frená y preguntá antes de implementar.'
-      - 'Al terminar las tareas del grupo, corré "npm test" hasta que dé verde y frená. No tildes el CHECKPOINT ni empieces el grupo siguiente.'
-      - 'Al frenar, entregá: qué hiciste, el resultado de los tests, qué escenarios cubren los tests y cuáles no, si el grupo lleva prueba humana un "Cómo probarlo" de 3 a 5 pasos, y el commit propuesto. Si después corregís algo del grupo, proponé el commit de esa corrección.'
-      - 'Si el humano te pide la prueba funcional, levantá la app con su aprobación, probá la API con requests y la web con Playwright MCP (navegador aislado), siempre contra la base local y con cuentas de prueba cuya contraseña te pasa por consola. Al terminar, apagá la app.'
-      - 'Cuando el humano diga "CP N aprobado" (o "correcciones aprobadas"), tildá ese CHECKPOINT, anotá debajo lo que haga falta y seguí con el grupo siguiente.'
-      - 'Si hace falta una dependencia nueva, proponé la librería y el comando exacto, y esperá a que el humano la instale.'
+      - 'Sin PLAN tildado, frená y avisá. Implementá sólo el primer grupo con CHECKPOINT pendiente, incluidas las Correcciones cuando corresponda.'
+      - 'Seguí docs/CONVENTIONS.md y, para la interfaz, docs/UI.md. Ante un conflicto, frená y consultá antes de implementar.'
+      - 'Ejecutá las pruebas según «Procedimientos y pruebas» de AGENTS.md. Corregí los fallos del cambio y repetí las pruebas.'
+      - 'Frená sin tildar el CHECKPOINT. En la entrega incluí comandos y resultados, escenarios cubiertos y pendientes, y si hay prueba humana, un "Cómo probarlo" de 3 a 5 pasos. Aplicá «Respuestas en consola» también a las correcciones.'
+      - 'Si te delegan la prueba funcional, seguí `## Project`. Pedí los permisos necesarios y verificá el resultado esperado. Incluso si falla, cerrá sólo los procesos que iniciaste y limpiá tus recursos temporales. Informá el resultado y cualquier limpieza pendiente. El humano conserva la aprobación.'
+      - 'Al recibir la aprobación del grupo según AGENTS.md, tildá su CHECKPOINT, anotá debajo lo necesario y pasá al siguiente si lo hay.'
+      - 'Si falta una dependencia, proponé la librería y el comando exacto. Esperá a que el humano la instale.'
   archive:
     guidance:
-      - 'Archivá sólo si la línea REVISIÓN de review.md está tildada, o si el humano decidió saltear la revisión de este cambio.'
-      - 'Antes de archivar, corré `npx --no openspec validate <cambio> --strict`. Si falla, no archives: mostrale el error al humano y proponé la corrección.'
-      - 'Después de archivar, proponé la descripción del PR: qué cambia y por qué, escenarios cubiertos, cómo probarlo y pasos manuales (por ejemplo, migraciones). Sin firma ni línea de atribución. El PR lo crea el humano.'
+      - 'Archivá sólo con REVISIÓN tildada en review.md o si el humano decidió saltear la revisión de este cambio.'
+      - 'Antes de archivar, corré `npx --no openspec validate <cambio> --strict`. Si falla, frená, mostrá el error y proponé la corrección.'
+      - 'Después de archivar, proponé la descripción del PR con el cambio, su motivo, escenarios cubiertos, cómo probarlo y pasos manuales del proyecto. Omití firma y atribución. El humano crea el PR.'

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "spec-build-lab necesita Node.js 20 o más nuevo, y no lo encontré." >&2
+  echo "spec-build-lab necesita Node.js 22.20.0 o más nuevo, y no lo encontré." >&2
   exit 1
 fi
 

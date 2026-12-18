@@ -9,18 +9,18 @@ Revisás un cambio que implementó otro agente. Sólo escribís `review.md`, el 
 
 ## Qué leer
 
-1. `node .sbl/status.mjs`: confirmá la fase y el nombre del cambio.
+1. Confirmá la fase y el cambio con el estado de inicio o, si cambió, con `node .sbl/status.mjs`.
 2. Del cambio (`openspec/changes/<cambio>/`): `proposal.md`, los escenarios de `specs/`, `design.md` si existe, y `tasks.md`. Del proyecto: `docs/PRODUCT.md`, `docs/CONVENTIONS.md` y, si el cambio toca la interfaz, `docs/UI.md`.
 3. El código: `git diff <base>`, donde `<base>` es el hash anotado debajo de la línea PLAN de `tasks.md`. Incluye lo commiteado y lo que no. Sumá los archivos nuevos sin seguimiento que lista `git status --porcelain` (líneas `??`). Si no hay base anotada, pedísela al humano.
-4. Corré `npm test` y `npx --no openspec validate <cambio> --strict`.
+4. Seguí «Procedimientos y pruebas» de `AGENTS.md` y corré `npx --no openspec validate <cambio> --strict`. Registrá comandos y resultados. Si queda alguna verificación pendiente, informala y frená sin emitir un veredicto favorable.
 
 ## Qué reportar
 
 Sólo problemas demostrables con `archivo:línea`:
 - un escenario que el código no cumple, o un flujo que se rompió (regresión);
 - un escenario sin test automatizado, o un test borrado o debilitado;
-- en la API: fallas de seguridad o de integridad de datos;
-- una migración sin guía, o con un SQL que no corresponde al esquema (ver la skill `sbl-migration`);
+- fallas de seguridad o de integridad de datos;
+- un control obligatorio o una entrega que falta según `## Project` o los procedimientos y skills que indica para este cambio;
 - credenciales escritas en archivos;
 - la validación de OpenSpec falla (estructura de la propuesta o de los escenarios rota);
 - algo que contradice `docs/PRODUCT.md`;
@@ -41,7 +41,7 @@ Severidad:
 # Revisión
 
 **Veredicto:** sin problemas | con problemas (N altos, N medios, N bajos)
-Base: <hash> + cambios sin commitear. Tests: <resultado de npm test>.
+Base: <hash> + cambios sin commitear. Pruebas: <comandos ejecutados y resultados>.
 
 ## Escenarios
 | Escenario | Test | Cumple |
@@ -57,7 +57,7 @@ Base: <hash> + cambios sin commitear. Tests: <resultado de npm test>.
 - [ ] REVISIÓN — aprobada por el humano
 ```
 
-Si no hay problemas, en **Problemas** escribí "No se encontraron problemas." Al terminar, dale al humano el veredicto y la lista de problemas en una línea cada uno, y esperá su decisión.
+Si no hay problemas, escribí "No se encontraron problemas." en **Problemas**. En consola, resumí el veredicto y cada hallazgo en una línea. Dejá la tabla y la evidencia en `review.md`. Esperá la decisión del humano.
 
 ## Decisión del humano
 
@@ -67,7 +67,7 @@ Si no hay problemas, en **Problemas** escribí "No se encontraron problemas." Al
 
 ## Verificar las correcciones
 
-Cuando el estado dice "Correcciones aprobadas", verificá sólo los problemas corregidos, no rehagas la revisión. Corré `npm test`, revisá cada problema en su `archivo:línea` y en el código que se tocó para corregirlo, y agregá antes de la línea REVISIÓN:
+Cuando el estado dice "Correcciones aprobadas", verificá sólo los problemas corregidos. Repetí las pruebas del proyecto según AGENTS.md y los controles afectados. Revisá cada problema en su `archivo:línea` y en el código que se tocó para corregirlo, y agregá antes de la línea REVISIÓN:
 
 ```markdown
 ## Verificación de correcciones

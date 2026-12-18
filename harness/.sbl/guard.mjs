@@ -14,7 +14,7 @@
 //                  commitea y crea el tag.
 //   base de datos  nada de prisma migrate/db/studio ni clientes de Postgres.
 //   producción     nada de vercel ni scripts prod:*, *deploy*, *migra*, db:*,
-//                  release y release:* (crean el PR del pase).
+//                  release y release:*.
 //   dependencias   nada de install/add/remove/update; npx sólo con --no.
 //   .git           no se escribe fuera de git; leerlo está permitido.
 //   control        .sbl/, .codex/ y .claude/settings*.json no se escriben: los
@@ -26,7 +26,9 @@
 // resuelve variables, globs, alias ni el contenido de scripts .sh. Si algo
 // falla al analizar, bloquea.
 
-import { readFileSync, existsSync } from 'node:fs';
+// El Node del hook puede diferir del que ejecutó el instalador. Un import
+// nombrado de globSync abortaría en Node 20 antes de poder responder deny.
+import fs, { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
@@ -138,6 +140,8 @@ const WRAPPERS = {
   nice: /^(-n|--adjustment)$/, nohup: null, command: null, builtin: null, exec: /^-a$/,
   time: /^(-o|-f)$/, timeout: /^(-s|-k|--signal|--kill-after)$/,
   xargs: /^(-I|-J|-L|-n|-P|-s|-E|-d|-a)$/, stdbuf: null,
+  'cross-env': null, 'cross-env-shell': null, dotenv: /^(-e|-v|-p|--print)$/,
+  'env-cmd': /^(-f|--file|-e|--environments|-r|--rc-file)$/,
 };
 
 function checkCommand(src, ctx) {
@@ -148,9 +152,32 @@ function checkCommand(src, ctx) {
   }
 }
 
+// Sólo se exceptúa el argumento del cargador en un script de pruebas.
+// El resto de los argumentos, las redirecciones y el comando se revisan igual.
+function testEnvIndex(words) {
+  const loader = words[0];
+  const flagIndex = loader === 'node' && words[1] === '--test' ? 2 : 1;
+  const [flag, inline] = (words[flagIndex] ?? '').split(/=(.*)/s);
+  const index = inline === undefined ? flagIndex + 1 : flagIndex;
+  if (!/^(?:\.\/)?\.env\.test(?:\.local)?$/.test(inline ?? words[index])) return -1;
+  if (loader === 'node' && flag === '--env-file') {
+    return flagIndex === 2 || words[index + 1] === '--test' ? index : -1;
+  }
+  if ((loader === 'dotenv' && flag === '-e') ||
+      (loader === 'env-cmd' && ['-f', '--file'].includes(flag))) {
+    const runner = index + (words[index + 1] === '--' ? 2 : 1);
+    const name = words[runner];
+    if (['vitest', 'jest', 'mocha'].includes(name) ||
+        (name === 'node' && words[runner + 1] === '--test') ||
+        (name === 'playwright' && words[runner + 1] === 'test')) return index;
+  }
+  return -1;
+}
+
 // `from`: el segmento que le pasa su salida por un pipe, si lo hay.
 function checkSegment(seg, ctx, from = null) {
-  for (const word of [...seg.w, ...seg.r]) if (isEnvPath(word)) envAccess();
+  const allowed = ctx.testScript && ctx.cwd === ctx.start ? testEnvIndex(seg.w) : -1;
+  if (seg.w.some((word, i) => i !== allowed && isEnvPath(word)) || seg.r.some(isEnvPath)) envAccess();
   if (writesPath(seg, isGitPath, ctx)) deny(GIT_MSG);
   if (writesPath(seg, isControlPath, ctx)) deny(CONTROL_MSG);
   checkWords(seg.w, ctx);
@@ -171,19 +198,38 @@ function checkSegment(seg, ctx, from = null) {
 }
 
 // Posición del programa que se ejecuta: saltea asignaciones (A=1), palabras
-// clave y envoltorios con sus opciones. Si encuentra `env -S "<comando>"`,
-// devuelve ese texto para revisarlo aparte.
-function programIndex(words, found = []) {
+// clave y envoltorios con sus opciones. checkWords también necesita saber
+// si cargan archivos implícitos o si ejecutan texto como un script.
+function programIndex(words, details = {}) {
   let i = 0;
   while (i < words.length) {
     const t = base(words[i]);
     if (/^[A-Za-z_]\w*=/.test(words[i]) || KEYWORDS.has(words[i])) { i++; continue; }
     if (!(t in WRAPPERS)) break;
     i++;
+    let shell = t === 'cross-env-shell';
     while (i < words.length && words[i].startsWith('-')) {
-      if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) { found.push(words[i + 1] ?? ''); i++; }
+      if (words[i] === '--') { i++; break; }
+      if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) {
+        details.commands?.push(words[i + 1] ?? '');
+        i++;
+      } else if (t === 'dotenv' && /^-c(?:=|$)/.test(words[i])) {
+        // Incluso "-c test" carga .env y .env.local. El nombre es opcional.
+        details.cascade = true;
+        if (words[i] === '-c' && words[i + 1] && !words[i + 1].startsWith('-')) i++;
+      } else if (t === 'env-cmd' && words[i] === '--use-shell') shell = true;
       else if (WRAPPERS[t]?.test(words[i])) i++;
       i++;
+    }
+    if (shell) {
+      if (t === 'cross-env-shell') {
+        while (i + 1 < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+      }
+      // Si ya viene un shell con sus argumentos, conservá las comillas de -c.
+      if (!/^(bash|sh|zsh|dash)$/.test(base(words[i] ?? ''))) {
+        details.shell = true;
+        break;
+      }
     }
     if (t === 'timeout') i++;
   }
@@ -192,10 +238,12 @@ function programIndex(words, found = []) {
 
 // Revisa un comando ya separado en palabras.
 function checkWords(words, ctx) {
-  const inner = [];
-  const i = programIndex(words, inner);
-  inner.forEach((src) => checkCommand(src, ctx));
+  const details = { commands: [] };
+  const i = programIndex(words, details);
+  if (details.cascade) envAccess();
+  details.commands.forEach((src) => checkCommand(src, ctx));
   if (i >= words.length) return;
+  if (details.shell) return checkCommand(words.slice(i).join(' '), { ...ctx });
   const name = base(words[i]);
   const args = words.slice(i + 1);
   switch (name) {
@@ -211,7 +259,7 @@ function checkWords(words, ctx) {
       if (args.length === 1 && /^(-v|--version|-h|--help|help)$/.test(args[0])) return;
       return deny('`vercel` actúa sobre los proyectos y deploys de Vercel. Producción la maneja el humano.');
     case 'psql': case 'pg_dump': case 'pg_dumpall': case 'pg_restore': case 'createdb': case 'dropdb':
-      return deny(`\`${name}\` se conecta a una base de datos. Las bases las maneja el humano; los tests usan la base descartable de \`npm test\`.`);
+      return deny(`\`${name}\` se conecta a una base de datos. El humano gestiona las bases del proyecto.`);
     case 'bash': case 'sh': case 'zsh': case 'dash': {
       const flag = args.findIndex((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a));
       if (flag !== -1) checkCommand(args[flag + 1] ?? '', ctx);
@@ -298,7 +346,7 @@ function firstPositional(args, takesArg) {
 function checkPrisma(args) {
   const sub = firstPositional(args, /^(--schema|--config)$/);
   if (['migrate', 'db', 'studio'].includes(sub)) {
-    deny(`\`prisma ${sub}\` se conecta a la base de datos. El agente escribe schema.prisma y migration.sql a mano y las migraciones las aplica el humano.`);
+    deny(`\`prisma ${sub}\` puede conectarse a la base de datos. Lo ejecuta el humano.`);
   }
 }
 
@@ -309,35 +357,106 @@ const NPM_INSTALL = new Set([
   'upgrade', 'udpate', 'link', 'ln', 'dedupe', 'ddp', 'prune', 'rebuild', 'rb', 'init', 'innit', 'create',
 ]);
 const NPM_REGISTRY = new Set(['publish', 'unpublish', 'deprecate', 'dist-tag', 'owner', 'login', 'logout', 'adduser', 'add-user', 'token', 'access']);
-const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel)$/;
+const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel|--script-shell)$/;
 const INSTALL_MSG = 'Instalar, quitar o actualizar dependencias lo hace el humano. Proponé la librería y el comando exacto (por ejemplo `npm install -D --save-exact <paquete>@<versión>`).';
 
-function checkNpm(args, ctx) {
-  let at = -1;
+// npm acepta opciones antes y después del subcomando. Lo que sigue a --
+// pertenece al comando o al script y no selecciona un workspace.
+function npmOptions(args, cwd) {
+  const selectors = [];
+  const positional = [];
+  const execFlags = [];
+  let dir = cwd, all = false, includeRoot = false, noTag = false;
   for (let j = 0; j < args.length; j++) {
-    if (NPM_ARG.test(args[j])) { j++; continue; }
-    if (!args[j].startsWith('-')) { at = j; break; }
+    const arg = args[j];
+    if (arg === '--') { positional.push(...args.slice(j + 1)); break; }
+    if (!arg.startsWith('-')) {
+      // Desde el ejecutable, las opciones pertenecen al programa invocado.
+      if (['exec', 'x'].includes(positional[0])) { positional.push(...args.slice(j)); break; }
+      positional.push(arg);
+      continue;
+    }
+    const [key, inline] = arg.split(/=(.*)/s);
+    if (NPM_ARG.test(key)) {
+      const value = inline ?? args[++j];
+      if (!value) throw new Error(`Falta el valor de ${key}.`);
+      if (key === '--workspace' || key === '-w') selectors.push(value);
+      if (key === '--prefix' || key === '-C') dir = resolve(cwd, value);
+    } else if (['-ws', '--workspaces', '--workspaces=true'].includes(arg)) all = true;
+    else if (['--include-workspace-root', '--include-workspace-root=true'].includes(arg)) includeRoot = true;
+    else if (['--no-git-tag-version', '--git-tag-version=false'].includes(arg)) noTag = true;
+    else if (['--git-tag-version', '--git-tag-version=true'].includes(arg)) noTag = false;
+    else if (['-c', '--call', '-p', '--package'].includes(key) && ['exec', 'x'].includes(positional[0])) {
+      const value = inline ?? args[++j];
+      if (!value) throw new Error(`Falta el valor de ${key}.`);
+      execFlags.push(key, value);
+    } else if (['--no', '--no-install', '--yes=false', '--yes', '-y', '--yes=true'].includes(arg)) {
+      execFlags.push(arg);
+    }
   }
-  const sub = at === -1 ? undefined : args[at];
-  const rest = at === -1 ? [] : args.slice(at + 1);
-  const prefix = args.find((a, j) => j > 0 && /^(--prefix|-C)$/.test(args[j - 1]));
-  const dir = prefix ? resolve(ctx.cwd, prefix) : ctx.cwd;
+  return { positional, dir, selectors, all, includeRoot, noTag, execFlags };
+}
+
+function npmScriptDirs({ dir, selectors, all, includeRoot }) {
+  if (!selectors.length && !all) return [dir];
+  let root = findPackageJson(dir);
+  while (root && !root.json.workspaces && dirname(root.dir) !== root.dir) {
+    root = findPackageJson(dirname(root.dir));
+  }
+  const patterns = root?.json.workspaces?.packages ?? root?.json.workspaces;
+  if (!Array.isArray(patterns)) throw new Error('No pude identificar los workspaces de npm.');
+  const dirs = new Set(includeRoot ? [root.dir] : []);
+  const missing = new Set(selectors);
+  const paths = patterns.filter((p) => !p.startsWith('!')).map((p) => join(p, 'package.json'));
+  const exclude = ['**/node_modules/**', '**/.git/**',
+    ...patterns.filter((p) => p.startsWith('!')).map((p) => join(p.slice(1), 'package.json'))];
+  for (const file of fs.globSync(paths, { cwd: root.dir, exclude })) {
+    const path = resolve(root.dir, file);
+    const workspace = dirname(path);
+    const { name } = JSON.parse(readFileSync(path, 'utf8'));
+    if (all) dirs.add(workspace);
+    for (const selector of selectors) {
+      // npm admite el nombre, la ruta y la carpeta padre de varios paquetes.
+      const parent = resolve(root.dir, selector);
+      if (selector === name || workspace === parent || workspace.startsWith(parent + '/')) {
+        dirs.add(workspace);
+        missing.delete(selector);
+      }
+    }
+  }
+  if (missing.size || !dirs.size) throw new Error('No pude verificar los workspaces seleccionados.');
+  return dirs;
+}
+
+function checkNpm(args, ctx) {
+  const options = npmOptions(args, ctx.cwd);
+  const [sub, value] = options.positional;
+  if (sub === 'exec' || sub === 'x') {
+    const command = [...options.execFlags, '--', ...options.positional.slice(1)];
+    for (const dir of npmScriptDirs(options)) {
+      checkNpx(command, { ...ctx, cwd: dir, start: dir }, 'npm exec');
+    }
+    return;
+  }
+  const script = (name) => {
+    if (!name || RISKY_SCRIPT.test(name)) return checkScript(name, options.dir, ctx);
+    for (const dir of npmScriptDirs(options)) checkScript(name, dir, ctx);
+  };
   if (NPM_INSTALL.has(sub)) return deny(INSTALL_MSG);
   if (NPM_REGISTRY.has(sub)) return deny(`\`npm ${sub}\` actúa sobre el registro de npm. Lo hace el humano.`);
-  if (sub === 'exec' || sub === 'x') return checkNpx(rest, ctx, 'npm exec');
   // Sin argumentos sólo muestra las versiones. Con uno, cambia la versión,
   // corre preversion/version/postversion y, salvo --no-git-tag-version,
   // commitea y crea el tag.
-  if (sub === 'version' && rest.some((a) => !a.startsWith('-'))) {
-    if (!args.some((a) => a === '--no-git-tag-version' || a === '--git-tag-version=false')) {
+  if (sub === 'version' && value) {
+    if (!options.noTag) {
       return deny('`npm version` sin `--no-git-tag-version` commitea y crea el tag. Usá `npm version X.Y.Z --no-git-tag-version`: el commit y el tag los hace el humano.');
     }
-    return checkScript('version', dir, ctx);
+    return script('version');
   }
   if (['test', 't', 'tst', 'start', 'stop', 'restart'].includes(sub)) {
-    return checkScript({ t: 'test', tst: 'test' }[sub] ?? sub, dir, ctx);
+    return script({ t: 'test', tst: 'test' }[sub] ?? sub);
   }
-  if (['run', 'run-script', 'rum', 'urn'].includes(sub)) return checkScript(firstPositional(rest), dir, ctx);
+  if (['run', 'run-script', 'rum', 'urn'].includes(sub)) return script(value);
 }
 
 function checkOtherPm(name, args, ctx) {
@@ -347,6 +466,8 @@ function checkOtherPm(name, args, ctx) {
   if (['dlx', 'x', 'create', 'init'].includes(sub)) return deny(`\`${name} ${sub}\` descarga paquetes. Lo hace el humano.`);
   if (sub === 'version') return deny(`\`${name} version\` puede commitear y crear el tag. Usá \`npm version X.Y.Z --no-git-tag-version\`.`);
   if (sub === 'run') return checkScript(firstPositional(args.slice(args.indexOf('run') + 1)), ctx.cwd, ctx);
+  // Estos gestores también admiten invocar scripts por su nombre sin "run".
+  if (sub) return checkScript(sub, ctx.cwd, ctx);
 }
 
 function checkNpx(args, ctx, label) {
@@ -355,7 +476,7 @@ function checkNpx(args, ctx, label) {
   while (i < args.length && args[i].startsWith('-') && args[i] !== '--') {
     const a = args[i];
     if (a === '--no' || a === '--no-install' || a === '--yes=false') noInstall = true;
-    if (a === '--yes' || a === '-y') noInstall = false;
+    if (a === '--yes' || a === '--yes=true' || a === '-y') noInstall = false;
     if (a === '-c' || a === '--call') { checkCommand(args[i + 1] ?? '', ctx); i++; }
     else if (a === '-p' || a === '--package') i++;
     i++;
@@ -367,24 +488,24 @@ function checkNpx(args, ctx, label) {
   if (i < args.length) checkWords(args.slice(i), ctx);
 }
 
-// Scripts de package.json: el nombre no puede sonar a producción, migraciones,
-// base de datos o publicación de una versión, y su contenido se revisa con las
-// mismas reglas. `test` y `test:*` quedan exentos: son el comando aprobado y
-// pueden usar la base descartable. `release` y `release:*` crean el PR del pase
-// desde un script de node, que el guard no puede leer.
+// También se inspeccionan test, test:* y sus scripts pre/post. El nombre
+// o la mención en AGENTS.md no demuestran que el entorno esté aislado.
 const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)|^release(:|$)/i;
 
 function checkScript(name, dir, ctx) {
-  if (!name || /^test(:|$)/.test(name)) return;
+  if (!name) return;
   if (RISKY_SCRIPT.test(name)) {
-    return deny(`El script \`${name}\` toca producción, migraciones, la base de datos o el pase a producción. Lo ejecuta el humano.`);
+    return deny(`El script \`${name}\` puede afectar producción, publicaciones o bases de datos. Lo ejecuta el humano.`);
   }
-  if ((ctx.depth ?? 0) > 5) return;
+  if ((ctx.depth ?? 0) > 5) return deny(`No pude verificar la cadena de scripts que llama a \`${name}\`.`);
   const pkg = findPackageJson(dir);
   if (!pkg) return;
   const scripts = pkg.json.scripts ?? {};
   for (const n of [`pre${name}`, name, `post${name}`]) {
-    if (typeof scripts[n] === 'string') checkCommand(scripts[n], { cwd: pkg.dir, start: pkg.dir, depth: (ctx.depth ?? 0) + 1 });
+    if (typeof scripts[n] !== 'string') continue;
+    checkCommand(scripts[n], {
+      cwd: pkg.dir, start: pkg.dir, depth: (ctx.depth ?? 0) + 1, testScript: /^test(:|$)/.test(n),
+    });
   }
 }
 
@@ -481,11 +602,17 @@ function respond(decision, reason) {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
-try {
-  main();
-} catch (error) {
-  deny(`El guard no pudo analizar la acción (${error.message}) y la bloquea por seguridad.`);
+// El guard debe poder arrancar aunque falten otros archivos del harness.
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 20) || typeof fs.globSync !== 'function') {
+  respond('deny', `Node.js ${process.versions.node} incompatible con el guard. Activá Node.js 22.20.0 o superior en el PATH del agente y reiniciá la sesión.`);
+} else {
+  try {
+    main();
+  } catch (error) {
+    deny(`El guard no pudo analizar la acción (${error.message}) y la bloquea por seguridad.`);
+  }
+  const unique = (list) => [...new Set(list)].join(' ');
+  if (denies.length) respond('deny', `Bloqueado por spec-build-lab: ${unique(denies)} ${HINT}`);
+  else if (asks.length) respond('ask', `spec-build-lab: ${unique(asks)}`);
 }
-const unique = (list) => [...new Set(list)].join(' ');
-if (denies.length) respond('deny', `Bloqueado por spec-build-lab: ${unique(denies)} ${HINT}`);
-else if (asks.length) respond('ask', `spec-build-lab: ${unique(asks)}`);
