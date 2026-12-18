@@ -4,6 +4,13 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.4.2 — 2026-12-17
+
+- El guard revisa los comandos de `cross-env-shell`, `env-cmd --use-shell` y `npm exec --script-shell`. También aplica las restricciones de `.env` a la carga en cascada de `dotenv -c`.
+- Se aclaró en `AGENTS.md` cuándo se puede cargar `.env.test` y se agregó una prueba para detectar imports de `globSync` incompatibles con Node 20.
+
+**Al actualizar**, volvé a ejecutar el instalador y revisá los conflictos `.sbl-new` si aparecen.
+
 ## 0.4.1 — 2026-12-17
 
 - El guard bloquea las acciones si el agente usa una versión de Node.js inferior a 22.20.0. El estado de inicio avisa cómo corregirla.

@@ -140,7 +140,7 @@ const WRAPPERS = {
   nice: /^(-n|--adjustment)$/, nohup: null, command: null, builtin: null, exec: /^-a$/,
   time: /^(-o|-f)$/, timeout: /^(-s|-k|--signal|--kill-after)$/,
   xargs: /^(-I|-J|-L|-n|-P|-s|-E|-d|-a)$/, stdbuf: null,
-  'cross-env': null, dotenv: /^(-e|-v|-p|--print)$/,
+  'cross-env': null, 'cross-env-shell': null, dotenv: /^(-e|-v|-p|--print)$/,
   'env-cmd': /^(-f|--file|-e|--environments|-r|--rc-file)$/,
 };
 
@@ -198,20 +198,38 @@ function checkSegment(seg, ctx, from = null) {
 }
 
 // Posición del programa que se ejecuta: saltea asignaciones (A=1), palabras
-// clave y envoltorios con sus opciones. Si encuentra `env -S "<comando>"`,
-// devuelve ese texto para revisarlo aparte.
-function programIndex(words, found = []) {
+// clave y envoltorios con sus opciones. checkWords también necesita saber
+// si cargan archivos implícitos o si ejecutan texto como un script.
+function programIndex(words, details = {}) {
   let i = 0;
   while (i < words.length) {
     const t = base(words[i]);
     if (/^[A-Za-z_]\w*=/.test(words[i]) || KEYWORDS.has(words[i])) { i++; continue; }
     if (!(t in WRAPPERS)) break;
     i++;
+    let shell = t === 'cross-env-shell';
     while (i < words.length && words[i].startsWith('-')) {
       if (words[i] === '--') { i++; break; }
-      if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) { found.push(words[i + 1] ?? ''); i++; }
+      if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) {
+        details.commands?.push(words[i + 1] ?? '');
+        i++;
+      } else if (t === 'dotenv' && /^-c(?:=|$)/.test(words[i])) {
+        // Incluso "-c test" carga .env y .env.local. El nombre es opcional.
+        details.cascade = true;
+        if (words[i] === '-c' && words[i + 1] && !words[i + 1].startsWith('-')) i++;
+      } else if (t === 'env-cmd' && words[i] === '--use-shell') shell = true;
       else if (WRAPPERS[t]?.test(words[i])) i++;
       i++;
+    }
+    if (shell) {
+      if (t === 'cross-env-shell') {
+        while (i + 1 < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+      }
+      // Si ya viene un shell con sus argumentos, conservá las comillas de -c.
+      if (!/^(bash|sh|zsh|dash)$/.test(base(words[i] ?? ''))) {
+        details.shell = true;
+        break;
+      }
     }
     if (t === 'timeout') i++;
   }
@@ -220,10 +238,12 @@ function programIndex(words, found = []) {
 
 // Revisa un comando ya separado en palabras.
 function checkWords(words, ctx) {
-  const inner = [];
-  const i = programIndex(words, inner);
-  inner.forEach((src) => checkCommand(src, ctx));
+  const details = { commands: [] };
+  const i = programIndex(words, details);
+  if (details.cascade) envAccess();
+  details.commands.forEach((src) => checkCommand(src, ctx));
   if (i >= words.length) return;
+  if (details.shell) return checkCommand(words.slice(i).join(' '), { ...ctx });
   const name = base(words[i]);
   const args = words.slice(i + 1);
   switch (name) {
@@ -337,7 +357,7 @@ const NPM_INSTALL = new Set([
   'upgrade', 'udpate', 'link', 'ln', 'dedupe', 'ddp', 'prune', 'rebuild', 'rb', 'init', 'innit', 'create',
 ]);
 const NPM_REGISTRY = new Set(['publish', 'unpublish', 'deprecate', 'dist-tag', 'owner', 'login', 'logout', 'adduser', 'add-user', 'token', 'access']);
-const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel)$/;
+const NPM_ARG = /^(--prefix|-C|--workspace|-w|--userconfig|--cache|--registry|--loglevel|--script-shell)$/;
 const INSTALL_MSG = 'Instalar, quitar o actualizar dependencias lo hace el humano. Proponé la librería y el comando exacto (por ejemplo `npm install -D --save-exact <paquete>@<versión>`).';
 
 // npm acepta opciones antes y después del subcomando. Lo que sigue a --

@@ -74,7 +74,7 @@ El guard de `PreToolUse` reduce errores accidentales al reconocer operaciones co
 
 El guard inspecciona también scripts npm, incluidos los de pruebas y sus pasos previos y posteriores. No interpreta todo el código que esos comandos ejecutan ni garantiza el aislamiento. Declarar un comando en `## Project` no le otorga permisos. Ante un bloqueo, el agente entrega el comando exacto al desarrollador.
 
-En scripts `test` y `test:*`, el guard permite cargar `.env.test` y `.env.test.local` del paquete con el runner de Node o mediante `dotenv` y `env-cmd` con runners reconocidos. Por ejemplo, `node --env-file=.env.test --test` y `dotenv -e .env.test -- vitest run`. La excepción se limita al argumento del cargador. El proyecto debe verificar que servicios y datos estén aislados.
+En scripts `test` y `test:*` de `package.json`, el guard permite cargar `.env.test` y `.env.test.local` del paquete con el runner de Node o mediante `dotenv` y `env-cmd` con runners reconocidos. Por ejemplo, `node --env-file=.env.test --test` y `dotenv -e .env.test -- vitest run`. La excepción se limita al argumento del cargador dentro del script. Ejecutar el mismo comando directamente requiere el control habitual de `.env`. La cascada de `dotenv -c test` también lo requiere porque carga `.env` y `.env.local`. El proyecto debe verificar que servicios y datos estén aislados.
 
 La inspección de workspaces incluye `npm run` y `npm exec`. La cobertura de pnpm y Yarn es parcial, especialmente para `exec`, filtros y selección de workspaces. Revisá esos comandos antes de delegarlos.
 

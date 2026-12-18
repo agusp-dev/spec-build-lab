@@ -5,11 +5,15 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const guard = new URL('../harness/.sbl/guard.mjs', import.meta.url).pathname;
+
+test('Node 20 puede cargar el guard sin importar globSync por nombre', () => {
+  assert.doesNotMatch(readFileSync(guard, 'utf8'), /\bimport\s+(?:\w+\s*,\s*)?\{[^}]*\bglobSync\b[^}]*\}\s*from\s*['"](?:node:)?fs['"]/);
+});
 
 // Proyecto de prueba con scripts de npm.
 const project = mkdtempSync(join(tmpdir(), 'sbl-guard-'));
@@ -37,6 +41,8 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
     'test:arg': 'dotenv -e .env.test -- vitest run .env.test',
     'test:cross': 'cross-env DATABASE_URL=dummy prisma migrate reset --force && vitest run',
     'test:wrapped': 'dotenv -e .env.test -- prisma migrate reset',
+    'test:cascade': 'dotenv -c test -- vitest run',
+    'test:shell': 'cross-env-shell NODE_ENV=test "vitest run && git push"',
     'test:before': 'node --env-file=.env.test --test',
     'pretest:before': 'env-cmd -e local -- git push',
     'verify:env': 'node --env-file=.env.test --test',
@@ -195,6 +201,21 @@ const cases = [
   ['deny', ...bash('env-cmd --file defaults -- prisma migrate status')],
   ['deny', ...bash('dotenv -v A=1 -- env-cmd -- git push')],
   ['allow', ...bash('cross-env NODE_ENV=test vitest run')],
+  ['ask', ...bash('npm run test:cascade')],
+  ['ask', ...bash('dotenv -c test -- vitest run')],
+  ['ask', ...bash('dotenv -c -- vitest run')],
+  ['deny', ...bash('dotenv -c test -- prisma migrate reset')],
+  ['deny', ...bash('dotenv -c -- git push')],
+  ['allow', ...bash('dotenv -e defaults -- tool -c test')],
+  ['deny', ...bash('npm run test:shell')],
+  ['deny', ...bash('cross-env-shell "prisma migrate reset"')],
+  ['deny', ...bash('cross-env-shell NODE_ENV=test "echo ok && git push"')],
+  ['allow', ...bash('cross-env-shell NODE_ENV=test "git status && vitest run"')],
+  ['deny', ...bash('env-cmd --use-shell "prisma migrate reset"')],
+  ['deny', ...bash('env-cmd --use-shell -- "NODE_ENV=test prisma migrate reset"')],
+  ['deny', ...bash('env-cmd --use-shell -- bash -c "git push"')],
+  ['deny', ...bash('env-cmd --use-shell -f defaults -- "git status && git push"')],
+  ['allow', ...bash('env-cmd -f defaults --use-shell -- "git status && npm run lint"')],
   ['allow', ...bash('npm test -w @lab/web')],
   ['allow', ...bash('pnpm test')],
   ['allow', ...bash('dotnet test')],
@@ -256,6 +277,9 @@ const cases = [
   ['deny', ...bash('npx -y create-react-app x')],
   ['deny', ...bash('npm exec prettier .')],
   ['allow', ...bash('npm exec --no -- prettier --check .')],
+  ['deny', ...bash('npm exec --no --script-shell bash -- prisma migrate reset')],
+  ['deny', ...bash('npm exec --no --script-shell=bash -w @lab/api -- npm run check')],
+  ['allow', ...bash('npm exec --no --script-shell bash -- prettier --check .')],
   ['deny', ...bash('npm exec --no -w @lab/web -- prisma migrate status')],
   ['deny', ...bash('npm exec --no -w @lab/api -- npm run check')],
   ['deny', ...bash('npm x --no --workspace=@lab/web git push')],

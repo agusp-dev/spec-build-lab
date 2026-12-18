@@ -35,6 +35,7 @@ Un pedido concreto de cambio reabre sólo lo afectado. Una pregunta o un comenta
 ### Procedimientos y pruebas
 - Al planificar, implementar y revisar, seguí los procedimientos y skills aplicables de `## Project` dentro de los límites del harness. Si falta una indicación necesaria, preguntá.
 - Usá los comandos de prueba de `## Project`. Si faltan, usá `npm test` sólo en proyectos npm con un script `test` que ejecute pruebas. En otro caso, pedí el comando.
+- La excepción para cargar `.env.test` o `.env.test.local` sólo aplica a cargadores reconocidos en scripts `test` o `test:*` de `package.json`. Un comando directo en `## Project` sigue sujeto al control de `.env`, igual que `dotenv -c test`.
 - Antes de probar, verificá según `## Project` que los servicios sean locales y los datos de prueba estén aislados. Si falta información, preguntá una vez y reutilizá la respuesta mientras el entorno y el comando sigan iguales. El nombre `.env.test` por sí solo no acredita aislamiento.
 - Si una prueba obligatoria falla, queda pendiente o está bloqueada, informalo y frená antes de pedir aprobación.
 
