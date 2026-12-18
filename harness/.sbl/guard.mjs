@@ -23,13 +23,13 @@
 //   .env*          Claude Code pregunta; Codex bloquea (sus hooks no preguntan).
 //
 // Es una protección contra errores, no contra una evasión deliberada: no
-// resuelve variables, globs, alias ni el contenido de scripts .sh. Si algo
+// resuelve variables, globs de shell, alias ni el contenido de scripts .sh. Si algo
 // falla al analizar, bloquea.
 
 // El Node del hook puede diferir del que ejecutó el instalador. Un import
 // nombrado de globSync abortaría en Node 20 antes de poder responder deny.
 import fs, { readFileSync, existsSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 
 const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
 const HINT = 'Si hace falta, pasale al humano el comando exacto para que lo ejecute él.';
@@ -247,6 +247,9 @@ function checkWords(words, ctx) {
   const name = base(words[i]);
   const args = words.slice(i + 1);
   switch (name) {
+    case 'concurrently': case 'conc': case 'npm-run-all': case 'run-p': case 'run-s':
+      return checkRunner(name, args, ctx);
+    case 'nodemon': return checkNodemon(args, ctx);
     case 'git': return checkGit(args);
     case 'gh': return checkGh(args);
     case 'prisma': return checkPrisma(args);
@@ -277,6 +280,153 @@ function checkWords(words, ctx) {
       });
       return;
   }
+}
+
+// -------------------------------------------------------- ejecutores de tareas
+
+// Los valores de --names, --prefix, etc. son datos. En cambio --teardown
+// contiene un comando. Las opciones de npm-run-all tienen otros significados.
+const CONCURRENT = {
+  flags: new Set(['-k', '--kill-others', '--kill-others-on-fail', '-r', '--raw', '-g', '--group',
+    '-i', '--handle-input', '--timings', '--no-color', '--color', '--pad-prefix',
+    '-P', '--passthrough-arguments', '-h', '--help', '-v', '-V', '--version']),
+  values: new Set(['-m', '--max-processes', '-n', '--names', '-s', '--success', '--hide', '--show',
+    '--teardown', '-ks', '--kill-signal', '--kill-timeout', '-p', '--prefix', '-c', '--prefix-colors',
+    '-l', '--prefix-length', '-t', '--timestamp-format', '--restart-tries', '--restart-after',
+    '--default-input-target']),
+};
+const RUN_ALL = {
+  flags: new Set(['-p', '--parallel', '-s', '--serial', '--sequential', '-c', '--continue-on-error',
+    '-l', '--print-label', '-n', '--print-name', '-r', '--race', '--silent', '--aggregate-output',
+    '--color', '--no-color', '-h', '--help', '-v', '--version']),
+  values: new Set(['--max-parallel']),
+};
+const NODEMON = {
+  flags: new Set(['--verbose', '-V', '--quiet', '-q', '--no-stdin', '-I', '--on-change-only', '-C',
+    '--legacy-watch', '-L', '--no-colors', '--no-colours', '--spawn', '--exitcrash', '--no-update-notifier']),
+  values: new Set(['--exec', '-x', '--cwd', '--watch', '-w', '--ignore', '-i', '--ext', '-e',
+    '--delay', '-d', '--signal', '-s', '--config', '--polling-interval', '-P']),
+};
+
+// La profundidad de checkScript limita los ciclos. También hay que acotar
+// cuántas ramas pueden generar en conjunto los ejecutores de una acción.
+let runnerTasks = 0;
+function countRunnerTask() {
+  if (++runnerTasks > 512) throw new Error('Demasiadas tareas. Revisá los comandos por separado.');
+}
+
+function checkRunner(name, args, ctx) {
+  const concurrent = name === 'concurrently' || name === 'conc';
+  const options = concurrent ? CONCURRENT : RUN_ALL;
+  const tasks = [];
+  let passthrough = false, extra = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') { extra = args.slice(i + 1); break; }
+    if (!arg.startsWith('-')) { tasks.push(arg); continue; }
+    const [key, inline] = arg.split(/=(.*)/s);
+    if (options.flags.has(key)) {
+      if (key === '-P' || key === '--passthrough-arguments') {
+        const value = inline ?? (/^(true|false)$/.test(args[i + 1]) ? args[++i] : 'true');
+        if (!/^(true|false)$/.test(value)) throw new Error(`Valor ambiguo de ${key}.`);
+        passthrough = value === 'true';
+      }
+      continue;
+    }
+    if (!options.values.has(key)) throw new Error(`No pude verificar la opción ${key} de ${name}.`);
+    const value = inline ?? args[++i];
+    if (!value || /^-(?!\d)/.test(value)) throw new Error(`Falta el valor de ${key}.`);
+    if (key === '--teardown') {
+      countRunnerTask();
+      checkCommand(value, { ...ctx });
+    }
+  }
+
+  if (concurrent && !passthrough) tasks.push(...extra);
+  for (const task of tasks) {
+    countRunnerTask();
+    if (concurrent) {
+      // Cada proceso tiene su propio directorio. Un cd no afecta al siguiente.
+      checkConcurrentCommand(task, passthrough ? extra : null, ctx);
+    } else {
+      // "lint -- --fix" es una tarea con argumentos, no un comando de shell.
+      const [script, ...params] = task.trim().split(/\s+/);
+      if (params.some(isEnvPath)) envAccess();
+      if (/\{(?:[@*]|\d+)/.test(script)) throw new Error('No pude resolver el nombre de la tarea.');
+      if (/[?*[{(]/.test(script)) checkPattern(script, ctx, false);
+      else checkScript(script, ctx.cwd, ctx);
+    }
+  }
+}
+
+const shellWord = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
+
+function checkConcurrentCommand(task, extra, ctx) {
+  // La CLI quita un par adicional de comillas que abarque todo el comando.
+  let src = task.trim().replace(/^"([^"]*)"$|^'([^']*)'$/s, '$1$2');
+  if (extra) {
+    src = src.replace(/\{([@*]|[1-9]\d*)\}/g, (token, key, at) => {
+      // Sólo sustituir argumentos completos. En un script npm pueden faltar
+      // los argumentos que se agregarían al ejecutar el script.
+      if (!extra.length || /['"]/.test(task) || (at && !/\s/.test(src[at - 1])) ||
+          (src[at + token.length] && !/\s/.test(src[at + token.length]))) {
+        throw new Error('No pude verificar los argumentos de concurrently.');
+      }
+      if (key === '@') return extra.map(shellWord).join(' ');
+      if (key === '*') return shellWord(extra.join(' '));
+      return extra[key - 1] === undefined ? '' : shellWord(extra[key - 1]);
+    });
+  }
+  // Conservar las opciones de workspace y las cadenas de shell que siguen
+  // al atajo. Los patrones se resuelven cuando ya se conoce el paquete.
+  src = src.replace(/^(npm|pnpm|yarn|bun):(?=\S)/, '$1 run ');
+  if (/\*\(!/.test(src)) throw new Error('No pude verificar el filtro de exclusión de concurrently.');
+  checkCommand(src, { ...ctx, concurrent: true });
+}
+
+// concurrently sustituye un * que puede atravesar ":". npm-run-all usa
+// globs de rutas con ":" como separador: * abarca un nivel y ** varios.
+function checkPattern(pattern, ctx, concurrent) {
+  const pkg = findPackageJson(ctx.cwd);
+  if (!pkg) throw new Error('No pude resolver el patrón de scripts sin package.json.');
+  let matches;
+  if (concurrent) {
+    const [prefix, suffix] = pattern.split('*');
+    if (pattern.indexOf('*') !== pattern.lastIndexOf('*')) throw new Error('Patrón de concurrently ambiguo.');
+    matches = (key) => key.startsWith(prefix) && key.endsWith(suffix) && key.length >= prefix.length + suffix.length;
+  } else {
+    const swap = (s) => s.replace(/[:/]/g, (c) => c === ':' ? '/' : ':');
+    const glob = swap(pattern);
+    // Evitar expansiones combinatorias de rangos y grupos de alternativas.
+    if (/\{.*\{|\{[^}]*\.\./.test(glob)) throw new Error('Patrón de tareas demasiado complejo.');
+    matches = (key) => posix.matchesGlob(swap(key), glob);
+  }
+  for (const key of Object.keys(pkg.json.scripts ?? {})) {
+    if (!matches(key)) continue;
+    countRunnerTask();
+    checkScript(key, pkg.dir, { ...ctx, concurrent: false });
+  }
+}
+
+function checkNodemon(args, ctx) {
+  const rest = [];
+  let cwd = ctx.cwd, exec;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') { rest.push(...args.slice(i + 1)); break; }
+    const [key, inline] = arg.split(/=(.*)/s);
+    if (NODEMON.flags.has(key)) continue;
+    if (!NODEMON.values.has(key)) { rest.push(arg); continue; }
+    const value = inline ?? args[++i];
+    if (!value) throw new Error(`Falta el valor de ${key}.`);
+    if (key === '--cwd') cwd = resolve(cwd, value);
+    if (key === '--exec' || key === '-x') {
+      if (exec) throw new Error('Hay más de un --exec en nodemon.');
+      exec = value;
+    }
+  }
+  // --exec npm run check también delega los argumentos posteriores a npm.
+  if (exec) checkCommand([exec, ...rest.map(shellWord)].join(' '), { ...ctx, cwd });
 }
 
 // ---------------------------------------------------------------- git y gh
@@ -494,6 +644,7 @@ const RISKY_SCRIPT = /^prod(:|$)|deploy|migra|^db(:|$)|^release(:|$)/i;
 
 function checkScript(name, dir, ctx) {
   if (!name) return;
+  if (ctx.concurrent && name.includes('*')) return checkPattern(name, { ...ctx, cwd: dir }, true);
   if (RISKY_SCRIPT.test(name)) {
     return deny(`El script \`${name}\` puede afectar producción, publicaciones o bases de datos. Lo ejecuta el humano.`);
   }

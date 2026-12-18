@@ -4,6 +4,13 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.4.3 — 2026-12-18
+
+- El guard inspecciona los comandos de `concurrently` y `conc`, las tareas de `npm-run-all`, `run-p` y `run-s`, y el comando explícito de `nodemon --exec` o `-x`. Así detecta operaciones que antes pasaban sin aviso al agrupar varios scripts.
+- Se documentaron los [patrones y límites de inspección](DESIGN.md#4-límites-de-los-agentes). Las formas que el guard reconoce pero no puede resolver se bloquean.
+
+**Al actualizar**, volvé a ejecutar el instalador y revisá los conflictos `.sbl-new`. Si un comando agrupado queda bloqueado, revisá qué ejecuta cada tarea antes de delegarla.
+
 ## 0.4.2 — 2026-12-17
 
 - El guard revisa los comandos de `cross-env-shell`, `env-cmd --use-shell` y `npm exec --script-shell`. También aplica las restricciones de `.env` a la carga en cascada de `dotenv -c`.

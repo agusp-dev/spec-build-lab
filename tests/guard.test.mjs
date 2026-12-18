@@ -23,6 +23,24 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
   scripts: {
     build: 'tsc -b && vite build',
     lint: 'eslint .',
+    typecheck: 'tsc -b',
+    dev: 'npm run dev -w @lab/web',
+    'dev:api': 'npm run dev -w @lab/api',
+    'dev:all': 'concurrently --kill-others-on-fail --names web,api "npm run dev" "npm run dev:api"',
+    'dev:all-short': 'concurrently "npm:dev" "npm:dev:api"',
+    'dev:all-runp': 'run-p dev dev:api',
+    'dev:all-npmrunall': 'npm-run-all --parallel dev dev:api',
+    'prod:apply-migrations': 'prisma migrate deploy',
+    'start:prod': 'run-s prod:apply-migrations',
+    watch: 'nodemon --exec "npm run prod:apply-migrations"',
+    'job:web': 'vite',
+    'job:api': 'npm run dev:api',
+    'job:web:check': 'tsc',
+    'postjob:web:check': 'git push',
+    'preverify:all': 'npm install',
+    'verify:all': 'tsc',
+    'loop:a': 'concurrently "npm:loop:b"',
+    'loop:b': 'run-p loop:a',
     test: 'vitest run',
     'test:watch': 'vitest',
     'test:node': 'node --env-file=.env.test --test',
@@ -61,8 +79,8 @@ writeFileSync(join(project, 'package.json'), JSON.stringify({
   },
 }));
 for (const [name, scripts] of Object.entries({
-  api: { check: 'npm run db:reset', lint: 'eslint .', postversion: 'git push', test: 'vitest', pretest: 'npm run db:reset' },
-  web: { check: 'tsc', lint: 'eslint .', test: 'node --test' },
+  api: { dev: 'tsx watch --env-file=.env src/server.ts', check: 'npm run db:reset', lint: 'eslint .', postversion: 'git push', test: 'vitest', pretest: 'npm run db:reset' },
+  web: { dev: 'vite', check: 'tsc', lint: 'eslint .', test: 'node --test' },
 })) {
   mkdirSync(join(project, 'apps', name), { recursive: true });
   writeFileSync(join(project, 'apps', name, 'package.json'), JSON.stringify({ name: '@lab/' + name, scripts }));
@@ -73,14 +91,15 @@ writeFileSync(join(project, 'pushes', 'package.json'), JSON.stringify({
   scripts: { postversion: 'git push --follow-tags' },
 }));
 
-function decide(agent, tool, toolInput) {
+function inspect(agent, tool, toolInput) {
   const input = JSON.stringify({ tool_name: tool, tool_input: toolInput, cwd: project });
   const run = spawnSync('node', [guard, agent], { input, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
-  if (!run.stdout.trim()) return 'allow';
-  return JSON.parse(run.stdout).hookSpecificOutput.permissionDecision;
+  if (!run.stdout.trim()) return { permissionDecision: 'allow' };
+  return JSON.parse(run.stdout).hookSpecificOutput;
 }
 
+const decide = (...args) => inspect(...args).permissionDecision;
 const bash = (command) => ['Bash', { command }];
 
 const cases = [
@@ -140,6 +159,7 @@ const cases = [
   ['allow', ...bash('cat .github/workflows/ci.yml')],
   // Texto que menciona git, sin ejecutarlo.
   ['allow', ...bash('rg "git push" docs')],
+  ['allow', ...bash('echo "git push"')],
   ['allow', ...bash('echo "no hagas git push"')],
   ['allow', ...bash('ls # git push')],
   ['allow', ...bash("cat > notas.md <<'EOF'\nAcordate: git commit y git push los hace el humano.\nEOF")],
@@ -290,6 +310,72 @@ const cases = [
   ['allow', ...bash('npm -w @lab/web exec --no -- npm run check')],
   ['allow', ...bash('npm exec --no --workspace @lab/web -- npm run check -- -w @lab/api')],
   ['allow', ...bash('npm exec --no -w @lab/web -p prettier -- prettier --check .')],
+  // Ejecutores de comandos y tareas, también dentro de scripts y workspaces.
+  ['allow', ...bash('npm run dev')],
+  ['ask', ...bash('npm run dev:api')],
+  ['ask', ...bash('npm run dev:all')],
+  ['ask', ...bash('npm run dev:all-short')],
+  ['ask', ...bash('npm run dev:all-runp')],
+  ['ask', ...bash('npm run dev:all-npmrunall')],
+  ['deny', ...bash('npm run prod:apply-migrations')],
+  ['deny', ...bash('npm run start:prod')],
+  ['deny', ...bash('npm run watch')],
+  ['deny', ...bash('npm run loop:a')],
+  ['deny', ...bash('npx --no concurrently "git push"')],
+  ['deny', ...bash('npx --no concurrently "npm install left-pad"')],
+  ['ask', ...bash('npx --no concurrently "cat .env"')],
+  ['deny', ...bash('npx --no concurrently "npm run prod:apply-migrations"')],
+  ['deny', ...bash('npx --no run-p prod:apply-migrations')],
+  ['deny', ...bash('npx --no nodemon --exec "git push"')],
+  ['allow', ...bash('concurrently "npm run dev" "vite"')],
+  ['allow', ...bash('concurrently "npm:lint" "npm:test"')],
+  ['allow', ...bash('concurrently -k -n "git push" --prefix-colors=auto --success first -m 2 "git status"')],
+  ['allow', ...bash('concurrently --prefix "npm install" --kill-signal SIGINT "echo ok"')],
+  ['deny', ...bash('concurrently "vite" --teardown "git push"')],
+  ['allow', ...bash('concurrently "vite" --teardown="git status"')],
+  ['deny', ...bash('concurrently "run-p lint setup" "vite"')],
+  ['allow', ...bash('concurrently "run-p lint typecheck" "git status"')],
+  ['deny', ...bash('concurrently "vite" -- "git push"')],
+  ['allow', ...bash('concurrently -P "echo ok" -- "git push"')],
+  ['allow', ...bash('concurrently -P "echo {1}" -- "git push"')],
+  ['deny', ...bash('concurrently -P false "echo ok" -- "git push"')],
+  ['deny', ...bash('concurrently -P "bash -c {1}" -- "git push"')],
+  ['deny', ...bash('concurrently -P "npm run {1}"')],
+  ['deny', ...bash('concurrently --passthrough-arguments "npm run {1}" -- setup')],
+  ['deny', ...bash('concurrently --unknown-option "vite"')],
+  ['ask', ...bash('conc "cd apps/web && npm run dev" "npm:dev:api"')],
+  ['ask', ...bash('concurrently "pnpm:dev:api"')],
+  ['ask', ...bash('concurrently "yarn:dev:api"')],
+  ['ask', ...bash('concurrently "bun:dev:api"')],
+  ['deny', ...bash('concurrently "npm:job:*"')],
+  ['deny', ...bash('concurrently "npm run job:web*"')],
+  ['ask', ...bash('concurrently "npm:job:*pi"')],
+  ['allow', ...bash('concurrently "npm:test:node" "npm:lint"')],
+  ['deny', ...bash('concurrently "cat .env" "git push"')],
+  ['deny', ...bash('concurrently "git push" "cat .env"')],
+  ['deny', ...bash('concurrently "echo x > .sbl/guard.mjs"')],
+  ['deny', ...bash('npm exec --no -w @lab/api -- concurrently "npm:check"')],
+  ['allow', ...bash('npm exec --no -w @lab/web -- concurrently "npm:check"')],
+  ['allow', ...bash('run-p lint typecheck')],
+  ['allow', ...bash('npm-run-all -s lint -p --max-parallel 2 "typecheck -- --watch" test')],
+  ['ask', ...bash('run-p "job:*"')],
+  ['deny', ...bash('run-s "job:**"')],
+  ['ask', ...bash('npm-run-all --parallel "job:{web,api}"')],
+  ['deny', ...bash('run-p "verify:all -- --verbose"')],
+  ['deny', ...bash('run-s "job:web:*"')],
+  ['allow', ...bash('run-p "job:w?b" lint')],
+  ['ask', ...bash('run-p "lint -- --config .env"')],
+  ['deny', ...bash('run-p "{1}" -- setup')],
+  ['deny', ...bash('run-p --max-parallel')],
+  ['deny', ...bash('nodemon -x "git push"')],
+  ['deny', ...bash('nodemon -x "git push" --exec "git status"')],
+  ['deny', ...bash('nodemon --exec="npm install left-pad"')],
+  ['deny', ...bash('nodemon --exec npm run setup')],
+  ['ask', ...bash('nodemon --watch src --exec "npm run dev" --cwd apps/api')],
+  ['allow', ...bash('nodemon --cwd apps/web -x "npm run dev"')],
+  ['allow', ...bash('nodemon --exec "node --inspect" server.js')],
+  ['allow', ...bash('nodemon server.js -- --exec "git push"')],
+  ['deny', ...bash('nodemon --exec')],
   // Producción.
   ['allow', ...bash('vercel --version')],
   ['deny', ...bash('vercel')],
@@ -365,6 +451,29 @@ for (const [expected, tool, toolInput] of cases) {
     });
   }
 }
+
+test('los ejecutores conservan el motivo de la operación interna', () => {
+  for (const [command, reason] of [
+    ['npm run dev:all', /\.env/],
+    ['concurrently "npm:job:*"', /git push/],
+    ['npm run start:prod', /prod:apply-migrations/],
+    ['run-p verify:all', /dependencias/],
+    ['nodemon --exec "git push"', /git push/],
+    ['npm run loop:a', /cadena de scripts/],
+    ['concurrently "cat .env" "git push"', /git push/],
+  ]) {
+    for (const agent of ['claude', 'codex']) {
+      assert.match(inspect(agent, ...bash(command)).permissionDecisionReason, reason, command);
+    }
+  }
+});
+
+test('limita la expansión de tareas aunque no formen un ciclo', () => {
+  const command = 'run-p ' + 'lint '.repeat(513);
+  const result = inspect('codex', ...bash(command));
+  assert.equal(result.permissionDecision, 'deny');
+  assert.match(result.permissionDecisionReason, /Demasiadas tareas/);
+});
 
 // Ediciones de Codex: llegan como un patch.
 const patch = (path) => ['apply_patch', { command: `*** Begin Patch\n*** Update File: ${path}\n@@\n-a\n+b\n*** End Patch` }];

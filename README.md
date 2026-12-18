@@ -54,6 +54,7 @@ Keep test commands, local procedures, and skill triggers under `## Project`. The
 
 - One open change at a time. Approvals are recorded in editable files and depend on agents following the instructions.
 - [Hooks](harness/.sbl/guard.mjs) block known risky operations such as Git writes, dependency installs, and deployments. They cannot guarantee isolation. The startup message only confirms the status script ran.
+- The guard checks explicit commands and scripts in `concurrently` (`conc`), `npm-run-all`, `run-p`, `run-s`, and `nodemon --exec` (`-x`). See [supported patterns and limits](DESIGN.md#4-límites-de-los-agentes) before delegating other runners or dynamically generated tasks.
 - Your project owns migrations and production procedures.
 
 Run `npm test` in this repository to check the harness itself.

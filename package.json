@@ -1,6 +1,6 @@
 {
   "name": "spec-build-lab",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "description": "Harness para desarrollar con Claude Code y Codex sobre OpenSpec, por checkpoints y con aprobaciones del dev.",
   "type": "module",

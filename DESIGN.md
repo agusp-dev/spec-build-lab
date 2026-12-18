@@ -78,9 +78,23 @@ En scripts `test` y `test:*` de `package.json`, el guard permite cargar `.env.te
 
 La inspección de workspaces incluye `npm run` y `npm exec`. La cobertura de pnpm y Yarn es parcial, especialmente para `exec`, filtros y selección de workspaces. Revisá esos comandos antes de delegarlos.
 
+Cuando un ejecutor agrupa varias tareas, el guard revisa cada una con las mismas reglas. Si alguna requiere bloqueo, se bloquea el conjunto aunque otra sólo requiera permiso.
+
+| Ejecutor | Qué inspecciona el guard |
+|---|---|
+| `concurrently` y `conc` | Cada comando, incluido `--teardown`. Los atajos `npm:`, `pnpm:`, `yarn:` y `bun:` se revisan como scripts. Un `*` puede abarcar varios niveles, por ejemplo `npm:check:*` incluye `check:api:unit`. |
+| `npm-run-all`, `run-p` y `run-s` | Nombres y patrones de scripts del paquete. `check:*` selecciona un nivel y `check:**` también alcanza los anidados. |
+| `nodemon` | El comando explícito de `--exec` o `-x`, sus argumentos y el directorio que indique `--cwd`. |
+
+En `concurrently`, lo que sigue a `--` contiene más comandos salvo que se use `-P` o `--passthrough-arguments`. En ese caso se admiten sustituciones simples de argumentos completos. Si faltan datos para resolverlas, hay filtros de exclusión o el guard desconoce una opción de agrupación, bloquea la acción. Para acotar ciclos y expansiones, revisa hasta seis scripts encadenados y hasta 512 tareas y coincidencias por acción.
+
+La inspección se limita a comandos explícitos. Puede omitir ejecutores desconocidos, comandos generados en tiempo de ejecución, opciones heredadas del entorno y configuraciones como `nodemon.json`.
+
 Las instrucciones también prohíben escribir credenciales, debilitar tests, revertir cambios ajenos y usar el navegador personal sin permiso.
 
 ## 5. Qué pertenece al proyecto
+
+Una mejora del guard pertenece al harness cuando aplica una regla existente, se reproduce sin datos del proyecto y permite distinguir comandos de datos mediante una sintaxis explícita. Debe incluir pruebas tanto de operaciones protegidas como de usos inocuos. El proyecto decide quién inicia los servicios, con qué credenciales y contra qué ambiente.
 
 En `## Project` de `AGENTS.md` se indican comandos, entorno de pruebas, limpieza y cuándo consultar procedimientos o skills locales. Si existe una guía, basta con enlazarla e indicar cuándo aplica. Las migraciones y el pasaje a producción se mantienen en cada proyecto.
 
