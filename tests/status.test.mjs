@@ -208,6 +208,20 @@ test('cambio sin escenarios con skip_specs: pasa al análisis para aprobar', () 
   assert.match(out, /Fase: Análisis para aprobar/);
 });
 
+test('una revisión sin aprobar con implementación pendiente avisa sin cambiar la fase', () => {
+  const root = project({ ...tasks(PLAN_OK + G1('x', ' ')), ...review(' ') });
+  const out = status(root);
+  assert.match(out, /Esperando tu aprobación del CP 1/);
+  assert.match(out, /review.md.*desactualizada/);
+  assert.equal(readFileSync(join(root, C, 'review.md'), 'utf8'), review(' ')[`${C}/review.md`]);
+});
+
+test('las correcciones pendientes son compatibles con una revisión abierta', () => {
+  const out = status(project({ ...tasks(DONE + FIX(' ', ' ')), ...review(' ') }));
+  assert.match(out, /Corrigiendo/);
+  assert.doesNotMatch(out, /desactualizada/);
+});
+
 test('la sección "Workflow follow-up" de OpenSpec no cuenta como grupo', () => {
   const out = status(project(tasks(`${DONE}\n## Workflow follow-up\n\n- Archivar el cambio.\n`)));
   assert.match(out, /Fase: Listo para revisar/);

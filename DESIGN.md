@@ -14,6 +14,15 @@ El objetivo es poder pasar de una idea a un cambio probado, interrumpir el traba
 
 El contexto común se mantiene corto. Antes de preguntar, el agente consulta los archivos relevantes y reúne las dudas que afectan la tarea actual. La consola muestra el resultado y la próxima decisión. Los detalles quedan en los archivos del cambio.
 
+### Decisiones que se mantienen
+
+- **Agilidad.** El atajo evita abrir una propuesta para una edición menor sin cambios de comportamiento. Para cambiar comportamiento se conserva el ciclo completo, con un cambio abierto y un checkpoint por vez.
+- **Control humano.** Quien implementa entrega pruebas. Una sesión independiente revisa y el desarrollador aprueba. Los commits y las publicaciones siguen a su cargo.
+- **Portabilidad.** El producto decide qué herramientas, pruebas y procedimientos operativos necesita. El harness se verifica con `npm test` localmente y se mantiene sin CI.
+- **Protección de los hooks.** Codex registra la confianza en la definición del hook. Cambiar el script que invoca puede conservar esa confianza. Por eso el guard protege `.sbl/` y las mejoras se hacen desde este repositorio antes de distribuirlas con el instalador.
+- **Decisiones explícitas.** En Codex, `ask` en `PreToolUse` puede dejar continuar la operación. Cuando hace falta permiso, el guard responde `deny`. Cada hook comprueba el Node de su propio proceso porque el PATH puede cambiar tras instalar.
+- **OpenSpec local.** El ejecutable proviene de `@fission-ai/openspec`. Se usa `npx --no openspec` para evitar descargar el paquete homónimo `openspec`. El instalador valida el YAML porque un error de sintaxis puede dejar al agente sin las reglas de toda la fase.
+
 ## 2. Cómo se retoma un cambio
 
 El estado sale de `openspec/changes/<cambio>/`, incluidas las ediciones sin commitear. Esto permite cambiar de sesión y decidir por separado cuándo hacer un commit. El nombre de la rama debe coincidir con el del cambio. Git aporta contexto, pero la fase se calcula leyendo los archivos.
@@ -58,12 +67,16 @@ El guard de `PreToolUse` reduce errores accidentales al reconocer operaciones co
 | Recurso | Tratamiento |
 |---|---|
 | Git y GitHub | Sólo lectura. Ramas, commits, tags, pushes y PRs quedan en manos del desarrollador. |
-| Datos y producción | Bloquea comandos conocidos de bases de datos, migración, despliegue y publicación. |
+| Datos y producción | Reconoce operaciones de Prisma, clientes de PostgreSQL, Vercel y nombres de scripts de migración, despliegue o publicación. Otras herramientas pueden quedar fuera. |
 | Dependencias | Bloquea instalaciones y cambios de paquetes. Para ejecutar herramientas locales se usa `npx --no`. |
 | Archivos de control | Protege `.git/`, `.sbl/`, `.codex/` y `.claude/settings*.json` contra escritura. |
-| Archivos `.env*` | Ante una lectura detectada, Claude Code pide permiso y Codex la bloquea. |
+| Archivos `.env*` | Ante un acceso directo detectado, Claude Code pide permiso y Codex lo bloquea. Se exceptúan plantillas y las cargas de pruebas indicadas abajo. |
 
 El guard inspecciona también scripts npm, incluidos los de pruebas y sus pasos previos y posteriores. No interpreta todo el código que esos comandos ejecutan ni garantiza el aislamiento. Declarar un comando en `## Project` no le otorga permisos. Ante un bloqueo, el agente entrega el comando exacto al desarrollador.
+
+En scripts `test` y `test:*`, el guard permite cargar `.env.test` y `.env.test.local` del paquete con el runner de Node o mediante `dotenv` y `env-cmd` con runners reconocidos. Por ejemplo, `node --env-file=.env.test --test` y `dotenv -e .env.test -- vitest run`. La excepción se limita al argumento del cargador. El proyecto debe verificar que servicios y datos estén aislados.
+
+La inspección de workspaces incluye `npm run` y `npm exec`. La cobertura de pnpm y Yarn es parcial, especialmente para `exec`, filtros y selección de workspaces. Revisá esos comandos antes de delegarlos.
 
 Las instrucciones también prohíben escribir credenciales, debilitar tests, revertir cambios ajenos y usar el navegador personal sin permiso.
 

@@ -4,6 +4,14 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.4.1 — 2026-12-17
+
+- El guard bloquea las acciones si el agente usa una versión de Node.js inferior a 22.20.0. El estado de inicio avisa cómo corregirla.
+- El guard revisa comandos detrás de `cross-env`, `dotenv` y `env-cmd` y resuelve los workspaces de `npm exec`. Los scripts de pruebas pueden cargar `.env.test` y `.env.test.local` en los [casos documentados](DESIGN.md#4-límites-de-los-agentes).
+- El estado avisa si ya hay una revisión sin aprobar y quedan checkpoints de implementación pendientes. Se aclararon las instrucciones sobre discrepancias con las specs y aislamiento de pruebas.
+
+**Al actualizar**, volvé a ejecutar el instalador, revisá posibles conflictos `.sbl-new` y verificá que los agentes usen Node.js 22.20.0 o superior.
+
 ## 0.4.0 — 2026-12-17
 
 - Los agentes consultan el contexto antes de preguntar, agrupan las dudas pendientes y resumen las entregas en consola. Se mantienen las aprobaciones y verificaciones.

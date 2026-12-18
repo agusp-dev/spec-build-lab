@@ -183,6 +183,9 @@ export function changeState(dir) {
       'Frená y resolvé con el humano las inconsistencias en tasks.md y, si corresponde, review.md. Conservá las aprobaciones hasta que confirme qué reabrir.');
   }
   const approved = work.filter((g) => g.checkpoint === true).length;
+  if (existsSync(reviewPath) && approved < work.length) {
+    notes.push('Ya existe review.md con checkpoints de implementación pendientes. Verificá si la revisión quedó desactualizada antes de aprobarla.');
+  }
   const progress = work.length ? `Checkpoints aprobados: ${approved} de ${work.length}.` : null;
 
   if (!plan.found) notes.push('tasks.md no tiene la línea "- [ ] PLAN — aprobado por el humano".');
@@ -328,8 +331,16 @@ function gitInfo(cwd) {
   }
 }
 
+const [major, minor] = process.versions.node.split('.').map(Number);
+export const nodeWarning = major < 22 || (major === 22 && minor < 20)
+  ? `Node.js ${process.versions.node} incompatible. spec-build-lab necesita Node.js 22.20.0 o superior.`
+  : null;
+
 // Devuelve las líneas del estado y los cambios abiertos.
 export function report(projectRoot) {
+  if (nodeWarning) {
+    return { lines: [`Frená. ${nodeWarning} Corregí el PATH del agente y reiniciá la sesión.`], active: [] };
+  }
   const lines = hookWarnings(projectRoot).map((warning) => `Ojo: ${warning} Revisá /hooks antes de trabajar con ese agente.`);
   const changesDir = join(projectRoot, 'openspec', 'changes');
   if (!existsSync(join(projectRoot, 'openspec'))) {
@@ -387,7 +398,7 @@ function main() {
     out.push(HEADER);
     out.push(...lines.map((l) => (l ? `  ${l}` : l)));
     out.push('');
-    out.push('Para el agente: en tu primer mensaje, mostrale al humano la fase y el siguiente paso.');
+    if (!nodeWarning) out.push('Para el agente: en tu primer mensaje, mostrale al humano la fase y el siguiente paso.');
     // Sin cambios abiertos no hay nada que proteger. Si no se pudo leer el
     // estado, se avisa igual.
     if (active === null || active.length) {

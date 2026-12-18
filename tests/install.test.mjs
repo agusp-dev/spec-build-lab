@@ -47,6 +47,33 @@ test('primera instalación: copia todo y pide aprobar los hooks en Codex', () =>
   assert.match(out, /## Project/);
 });
 
+test('los hooks vuelven a comprobar la versión de Node después de instalar', () => {
+  const root = project();
+  install(root);
+  // Cada proceso simula el Node que encontró el agente en su PATH.
+  const hook = (version, script, arg) => {
+    const preload = `Object.defineProperty(process.versions, 'node', {value: '${version}'});`;
+    const run = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(preload),
+      `.sbl/${script}.mjs`, arg], {
+      cwd: root, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git status' } }),
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout && JSON.parse(run.stdout).hookSpecificOutput;
+  };
+  for (const version of ['20.15.1', '22.19.0']) {
+    const message = hook(version, 'status', '--session').additionalContext;
+    assert.match(message, /Frená.*Node.js.*22\.20\.0/);
+    assert.doesNotMatch(message, /Siguiente:/);
+    for (const agent of ['claude', 'codex']) {
+      const result = hook(version, 'guard', agent);
+      assert.equal(result.permissionDecision, 'deny');
+      assert.match(result.permissionDecisionReason, /Node.js.*22\.20\.0/);
+    }
+  }
+  assert.equal(hook('22.20.0', 'guard', 'codex'), '');
+  assert.doesNotMatch(hook('22.20.0', 'status', '--session').additionalContext, /incompatible/);
+});
+
 test('segunda instalación sin cambios: no toca nada ni pide los hooks', () => {
   const root = project();
   install(root);

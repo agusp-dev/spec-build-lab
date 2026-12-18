@@ -26,7 +26,9 @@
 // resuelve variables, globs, alias ni el contenido de scripts .sh. Si algo
 // falla al analizar, bloquea.
 
-import { readFileSync, existsSync, globSync } from 'node:fs';
+// El Node del hook puede diferir del que ejecutó el instalador. Un import
+// nombrado de globSync abortaría en Node 20 antes de poder responder deny.
+import fs, { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const agent = process.argv[2] === 'codex' ? 'codex' : 'claude';
@@ -138,6 +140,8 @@ const WRAPPERS = {
   nice: /^(-n|--adjustment)$/, nohup: null, command: null, builtin: null, exec: /^-a$/,
   time: /^(-o|-f)$/, timeout: /^(-s|-k|--signal|--kill-after)$/,
   xargs: /^(-I|-J|-L|-n|-P|-s|-E|-d|-a)$/, stdbuf: null,
+  'cross-env': null, dotenv: /^(-e|-v|-p|--print)$/,
+  'env-cmd': /^(-f|--file|-e|--environments|-r|--rc-file)$/,
 };
 
 function checkCommand(src, ctx) {
@@ -148,9 +152,32 @@ function checkCommand(src, ctx) {
   }
 }
 
+// Sólo se exceptúa el argumento del cargador en un script de pruebas.
+// El resto de los argumentos, las redirecciones y el comando se revisan igual.
+function testEnvIndex(words) {
+  const loader = words[0];
+  const flagIndex = loader === 'node' && words[1] === '--test' ? 2 : 1;
+  const [flag, inline] = (words[flagIndex] ?? '').split(/=(.*)/s);
+  const index = inline === undefined ? flagIndex + 1 : flagIndex;
+  if (!/^(?:\.\/)?\.env\.test(?:\.local)?$/.test(inline ?? words[index])) return -1;
+  if (loader === 'node' && flag === '--env-file') {
+    return flagIndex === 2 || words[index + 1] === '--test' ? index : -1;
+  }
+  if ((loader === 'dotenv' && flag === '-e') ||
+      (loader === 'env-cmd' && ['-f', '--file'].includes(flag))) {
+    const runner = index + (words[index + 1] === '--' ? 2 : 1);
+    const name = words[runner];
+    if (['vitest', 'jest', 'mocha'].includes(name) ||
+        (name === 'node' && words[runner + 1] === '--test') ||
+        (name === 'playwright' && words[runner + 1] === 'test')) return index;
+  }
+  return -1;
+}
+
 // `from`: el segmento que le pasa su salida por un pipe, si lo hay.
 function checkSegment(seg, ctx, from = null) {
-  for (const word of [...seg.w, ...seg.r]) if (isEnvPath(word)) envAccess();
+  const allowed = ctx.testScript && ctx.cwd === ctx.start ? testEnvIndex(seg.w) : -1;
+  if (seg.w.some((word, i) => i !== allowed && isEnvPath(word)) || seg.r.some(isEnvPath)) envAccess();
   if (writesPath(seg, isGitPath, ctx)) deny(GIT_MSG);
   if (writesPath(seg, isControlPath, ctx)) deny(CONTROL_MSG);
   checkWords(seg.w, ctx);
@@ -181,6 +208,7 @@ function programIndex(words, found = []) {
     if (!(t in WRAPPERS)) break;
     i++;
     while (i < words.length && words[i].startsWith('-')) {
+      if (words[i] === '--') { i++; break; }
       if (t === 'env' && /^(-S|--split-string)$/.test(words[i])) { found.push(words[i + 1] ?? ''); i++; }
       else if (WRAPPERS[t]?.test(words[i])) i++;
       i++;
@@ -317,13 +345,15 @@ const INSTALL_MSG = 'Instalar, quitar o actualizar dependencias lo hace el human
 function npmOptions(args, cwd) {
   const selectors = [];
   const positional = [];
+  const execFlags = [];
   let dir = cwd, all = false, includeRoot = false, noTag = false;
   for (let j = 0; j < args.length; j++) {
     const arg = args[j];
     if (arg === '--') { positional.push(...args.slice(j + 1)); break; }
     if (!arg.startsWith('-')) {
+      // Desde el ejecutable, las opciones pertenecen al programa invocado.
+      if (['exec', 'x'].includes(positional[0])) { positional.push(...args.slice(j)); break; }
       positional.push(arg);
-      if (positional.length === 1 && ['exec', 'x'].includes(arg)) return { execArgs: args.slice(j + 1) };
       continue;
     }
     const [key, inline] = arg.split(/=(.*)/s);
@@ -336,8 +366,15 @@ function npmOptions(args, cwd) {
     else if (['--include-workspace-root', '--include-workspace-root=true'].includes(arg)) includeRoot = true;
     else if (['--no-git-tag-version', '--git-tag-version=false'].includes(arg)) noTag = true;
     else if (['--git-tag-version', '--git-tag-version=true'].includes(arg)) noTag = false;
+    else if (['-c', '--call', '-p', '--package'].includes(key) && ['exec', 'x'].includes(positional[0])) {
+      const value = inline ?? args[++j];
+      if (!value) throw new Error(`Falta el valor de ${key}.`);
+      execFlags.push(key, value);
+    } else if (['--no', '--no-install', '--yes=false', '--yes', '-y', '--yes=true'].includes(arg)) {
+      execFlags.push(arg);
+    }
   }
-  return { positional, dir, selectors, all, includeRoot, noTag };
+  return { positional, dir, selectors, all, includeRoot, noTag, execFlags };
 }
 
 function npmScriptDirs({ dir, selectors, all, includeRoot }) {
@@ -353,7 +390,7 @@ function npmScriptDirs({ dir, selectors, all, includeRoot }) {
   const paths = patterns.filter((p) => !p.startsWith('!')).map((p) => join(p, 'package.json'));
   const exclude = ['**/node_modules/**', '**/.git/**',
     ...patterns.filter((p) => p.startsWith('!')).map((p) => join(p.slice(1), 'package.json'))];
-  for (const file of globSync(paths, { cwd: root.dir, exclude })) {
+  for (const file of fs.globSync(paths, { cwd: root.dir, exclude })) {
     const path = resolve(root.dir, file);
     const workspace = dirname(path);
     const { name } = JSON.parse(readFileSync(path, 'utf8'));
@@ -373,8 +410,14 @@ function npmScriptDirs({ dir, selectors, all, includeRoot }) {
 
 function checkNpm(args, ctx) {
   const options = npmOptions(args, ctx.cwd);
-  if (options.execArgs) return checkNpx(options.execArgs, ctx, 'npm exec');
   const [sub, value] = options.positional;
+  if (sub === 'exec' || sub === 'x') {
+    const command = [...options.execFlags, '--', ...options.positional.slice(1)];
+    for (const dir of npmScriptDirs(options)) {
+      checkNpx(command, { ...ctx, cwd: dir, start: dir }, 'npm exec');
+    }
+    return;
+  }
   const script = (name) => {
     if (!name || RISKY_SCRIPT.test(name)) return checkScript(name, options.dir, ctx);
     for (const dir of npmScriptDirs(options)) checkScript(name, dir, ctx);
@@ -413,7 +456,7 @@ function checkNpx(args, ctx, label) {
   while (i < args.length && args[i].startsWith('-') && args[i] !== '--') {
     const a = args[i];
     if (a === '--no' || a === '--no-install' || a === '--yes=false') noInstall = true;
-    if (a === '--yes' || a === '-y') noInstall = false;
+    if (a === '--yes' || a === '--yes=true' || a === '-y') noInstall = false;
     if (a === '-c' || a === '--call') { checkCommand(args[i + 1] ?? '', ctx); i++; }
     else if (a === '-p' || a === '--package') i++;
     i++;
@@ -439,7 +482,10 @@ function checkScript(name, dir, ctx) {
   if (!pkg) return;
   const scripts = pkg.json.scripts ?? {};
   for (const n of [`pre${name}`, name, `post${name}`]) {
-    if (typeof scripts[n] === 'string') checkCommand(scripts[n], { cwd: pkg.dir, start: pkg.dir, depth: (ctx.depth ?? 0) + 1 });
+    if (typeof scripts[n] !== 'string') continue;
+    checkCommand(scripts[n], {
+      cwd: pkg.dir, start: pkg.dir, depth: (ctx.depth ?? 0) + 1, testScript: /^test(:|$)/.test(n),
+    });
   }
 }
 
@@ -536,11 +582,17 @@ function respond(decision, reason) {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
-try {
-  main();
-} catch (error) {
-  deny(`El guard no pudo analizar la acción (${error.message}) y la bloquea por seguridad.`);
+// El guard debe poder arrancar aunque falten otros archivos del harness.
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 20) || typeof fs.globSync !== 'function') {
+  respond('deny', `Node.js ${process.versions.node} incompatible con el guard. Activá Node.js 22.20.0 o superior en el PATH del agente y reiniciá la sesión.`);
+} else {
+  try {
+    main();
+  } catch (error) {
+    deny(`El guard no pudo analizar la acción (${error.message}) y la bloquea por seguridad.`);
+  }
+  const unique = (list) => [...new Set(list)].join(' ');
+  if (denies.length) respond('deny', `Bloqueado por spec-build-lab: ${unique(denies)} ${HINT}`);
+  else if (asks.length) respond('ask', `spec-build-lab: ${unique(asks)}`);
 }
-const unique = (list) => [...new Set(list)].join(' ');
-if (denies.length) respond('deny', `Bloqueado por spec-build-lab: ${unique(denies)} ${HINT}`);
-else if (asks.length) respond('ask', `spec-build-lab: ${unique(asks)}`);

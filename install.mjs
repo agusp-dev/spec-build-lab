@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { hookWarnings } from './harness/.sbl/status.mjs';
+import { hookWarnings, nodeWarning } from './harness/.sbl/status.mjs';
 
 const OPENSPEC_VERSION = '2.1.1';
 const OPENSPEC_PKG = '@fission-ai/openspec';
@@ -71,10 +71,7 @@ function fail(message) {
 // --- Chequeos previos --------------------------------------------------------
 
 function checkProject() {
-  const [major, minor] = process.versions.node.split('.').map(Number);
-  if (major < 22 || (major === 22 && minor < 20)) {
-    fail(`spec-build-lab necesita Node.js 22.20.0 o más nuevo (tenés ${process.versions.node}).`);
-  }
+  if (nodeWarning) fail(nodeWarning);
   if (!existsSync(project)) fail(`No existe la carpeta ${project}.`);
   if (realpathSync(project) === realpathSync(repo)) fail('Esta es la carpeta del harness. Corré el instalador desde la carpeta de tu proyecto.');
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: project, encoding: 'utf8' });
