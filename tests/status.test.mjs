@@ -55,7 +55,7 @@ const DONE = PLAN_OK + G1('x', 'x') + G2('x', 'x');
 
 test('el ejemplo reproduce la espera del CP 2 y la revisión aprobada', () => {
   const name = 'add-quantity-validation';
-  const dir = `openspec/changes/${name}`;
+  const dir = `openspec/changes/001-${name}`;
   const example = (file) => readFileSync(new URL(`../examples/${name}/${file}`, import.meta.url), 'utf8');
   const plan = example('tasks.md');
   const root = project({
@@ -64,6 +64,7 @@ test('el ejemplo reproduce la espera del CP 2 y la revisión aprobada', () => {
     [`${dir}/tasks.md`]: plan.replace('[x] CHECKPOINT 2', '[ ] CHECKPOINT 2'),
   });
   const pending = status(root);
+  assert.doesNotMatch(pending, /numeración/);
   assert.match(pending, /Esperando tu aprobación del CP 2 de 2/);
   const excerpt = pending.match(/^Fase: .*\nCheckpoints aprobados: .*\nSiguiente: .*$/m);
   assert.ok(excerpt && example('README.md').includes(excerpt[0]));
@@ -84,6 +85,7 @@ test('sin cambios abiertos sugiere explorar y muestra el último cerrado', () =>
   const out = status(root);
   assert.match(out, /No hay ningún cambio abierto/);
   assert.match(out, /Último cerrado: 2026-11-20-login/);
+  assert.match(out, /Siguiente: .*\/openspec-propose 001-<nombre>/);
 });
 
 test('el último cerrado sale de la fecha del nombre, no de la fecha de modificación', () => {
@@ -95,6 +97,73 @@ test('el último cerrado sale de la fecha del nombre, no de la fecha de modifica
   const later = new Date(Date.now() + 60_000);
   utimesSync(join(root, 'openspec/changes/archive/2026-11-20-login'), later, later);
   assert.match(status(root), /Último cerrado: 2026-11-25-turnos/);
+});
+
+test('dos cierres históricos el mismo día: muestra los candidatos sin inventar el orden', () => {
+  const root = project({
+    'openspec/changes/archive/2026-12-20-setup-api-routing/proposal.md': '',
+    'openspec/changes/archive/2026-12-20-add-api-sessions/proposal.md': '',
+    'openspec/changes/archive/notas/README.md': '',
+    'openspec/changes/archive/2026-12-21-999--invalido/proposal.md': '',
+    'openspec/changes/archive/2027-02-29-999-invalido/proposal.md': '',
+  });
+  for (const out of [status(root), session(root)]) {
+    assert.doesNotMatch(out, /Último cerrado:|notas/);
+    assert.match(out, /orden desconocido.*2026-12-20-add-api-sessions.*2026-12-20-setup-api-routing/);
+    assert.match(out, /Siguiente: .*001-<nombre>/);
+  }
+});
+
+test('el mismo día gana el mayor número, incluso en la transición y sin commits', () => {
+  const root = project({
+    'openspec/changes/archive/2026-12-20-setup-api-routing/proposal.md': '',
+    'openspec/changes/archive/2026-12-20-007-add-api-sessions/proposal.md': '',
+    'openspec/changes/archive/2026-12-21-999-futuro': 'archivo suelto',
+  });
+  assert.match(status(root), /Último cerrado: 2026-12-20-007-add-api-sessions\./);
+  mkdirSync(join(root, 'openspec/changes/archive/2026-12-20-008-add-auth'));
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(join(root, 'openspec/changes/archive/2026-12-20-007-add-api-sessions'), later, later);
+  for (const out of [status(root), session(root)]) {
+    assert.match(out, /Último cerrado: 2026-12-20-008-add-auth\./);
+    assert.match(out, /Siguiente: .*009-<nombre>/);
+  }
+});
+
+test('manda el día y el próximo número sale del máximo de todo el archivo', () => {
+  const out = status(project({
+    'openspec/changes/archive/2026-12-19-042-login/proposal.md': '',
+    'openspec/changes/archive/2026-12-20-turnos/proposal.md': '',
+  }));
+  assert.match(out, /Último cerrado: 2026-12-20-turnos\./);
+  assert.match(out, /Siguiente: .*043-<nombre>/);
+});
+
+test('después de 999 sigue 1000 y se compara como número', () => {
+  const root = project({ 'openspec/changes/archive/2026-12-20-999-login/proposal.md': '' });
+  assert.match(status(root), /Siguiente: .*1000-<nombre>/);
+  mkdirSync(join(root, 'openspec/changes/archive/2026-12-20-1000-turnos'));
+  const out = status(root);
+  assert.match(out, /Último cerrado: 2026-12-20-1000-turnos\./);
+  assert.match(out, /Siguiente: .*1001-<nombre>/);
+});
+
+test('una fecha en el nombre abierto no cuenta como prefijo correlativo', () => {
+  const out = status(project({
+    'openspec/changes/archive/2026-12-20-2025-login/proposal.md': '',
+    'openspec/changes/2026-12-21-turnos/proposal.md': '',
+  }));
+  assert.match(out, /Ojo: .*numeración.*2026-<nombre>/);
+});
+
+test('dos cierres con el mismo número y fecha también son ambiguos', () => {
+  const out = status(project({
+    'openspec/changes/archive/2026-12-20-002-login/proposal.md': '',
+    'openspec/changes/archive/2026-12-20-002-turnos/proposal.md': '',
+  }));
+  assert.doesNotMatch(out, /Último cerrado:/);
+  assert.match(out, /orden desconocido.*002-login.*002-turnos/);
+  assert.match(out, /Siguiente: .*003-<nombre>/);
 });
 
 test('analizando: sólo existe la carpeta del cambio', () => {
@@ -280,6 +349,33 @@ test('rama con el nombre del cambio: no avisa', () => {
   assert.match(out, /Git: rama turnos/);
 });
 
+test('la rama usa el nombre completo del cambio numerado', () => {
+  const files = {
+    'openspec/changes/archive/2026-12-20-006-login/proposal.md': '',
+    'openspec/changes/007-turnos/proposal.md': '',
+  };
+  const wrong = project(files);
+  spawnSync('git', ['init', '-q', '-b', 'turnos'], { cwd: wrong });
+  assert.match(status(wrong), /git switch -c 007-turnos/);
+  const root = project(files);
+  spawnSync('git', ['init', '-q', '-b', '007-turnos'], { cwd: root });
+  const out = status(root);
+  assert.match(out, /Git: rama 007-turnos/);
+  assert.doesNotMatch(out, /propia rama|numeración/);
+});
+
+test('un cambio abierto sin el número esperado conserva su fase y recibe un aviso', () => {
+  for (const name of ['turnos', '7-turnos', '006-turnos', '008-turnos', '007-']) {
+    const out = session(project({
+      'openspec/changes/archive/2026-12-20-006-login/proposal.md': '',
+      [`openspec/changes/${name}/proposal.md`]: '',
+    }));
+    assert.match(out, /Fase: Analizando/);
+    assert.match(out, /Ojo: .*numeración.*007-<nombre>/);
+    assert.doesNotMatch(out, /\/openspec-propose/);
+  }
+});
+
 test('documentos del proyecto sin completar: avisa cuáles faltan', () => {
   const out = status(project({
     'docs/PRODUCT.md': '# Producto\n\n<!-- sbl:sin-completar: borrá esta línea. -->\n',
@@ -303,6 +399,8 @@ test('modo sesión: incluye el aviso de inicio sin certificar el guard', () => {
 test('modo sesión sin cambios abiertos: no le pide al agente que sólo explore', () => {
   const out = session(project({}));
   assert.match(out, /No hay ningún cambio abierto/);
+  assert.match(out, /Siguiente: .*001-<nombre>/);
+  assert.doesNotMatch(out, /Último cerrado:/);
   assert.doesNotMatch(out, /sólo explorá/);
 });
 

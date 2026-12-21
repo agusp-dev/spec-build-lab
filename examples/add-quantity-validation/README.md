@@ -4,6 +4,8 @@
 
 Este ejemplo ficticio muestra los archivos de un cambio justo antes de archivarlo. El hash, las aprobaciones y las pruebas de la aplicación son ilustrativos. Podés recorrerlo sin instalar nada.
 
+Es el primer cambio del proyecto. Con el prefijo `001-` que sugiere `node .sbl/status.mjs`, el cambio y su rama se llaman `001-add-quantity-validation`.
+
 1. **Análisis.** Claude Code escribe la [propuesta](proposal.md) y los [escenarios](specs/quantity-validation/spec.md). El desarrollador revisa los límites y dice «análisis aprobado».
 2. **Plan.** El [diseño](design.md) explica por qué la API también valida la cantidad. Con «plan aprobado» se registra la base en [tasks.md](tasks.md).
 3. **Implementación.** Codex completa la API y sus pruebas. Tras «CP 1 aprobado», implementa el formulario y se detiene para la prueba funcional.

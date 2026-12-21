@@ -10,6 +10,7 @@
 ### Ciclo
 - Claude Code analiza y planifica. Codex implementa un checkpoint por vez. Una sesión nueva de Claude Code revisa y archiva.
 - Un solo cambio abierto. Si el pedido es sobre otra cosa, explorá sin escribir archivos hasta que se archive el cambio actual.
+- Antes de crear un cambio, corré `node .sbl/status.mjs`. Usá el prefijo de «Siguiente» y un nombre en inglés en kebab-case, sin fecha (por ejemplo, `007-add-login`). Pasá el nombre completo a OpenSpec y proponé la rama idéntica. Si el cambio ya estaba abierto al actualizar, conservá su nombre y su rama.
 - Si el humano lo pide, un cambio chico sin cambio de comportamiento va directo a Codex, sin abrir un cambio de OpenSpec.
 - Usá `npx --no openspec …` incluso si una skill indica `openspec` a secas.
 

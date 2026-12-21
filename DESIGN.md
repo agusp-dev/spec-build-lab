@@ -37,6 +37,17 @@ El estado sale de `openspec/changes/<cambio>/`, incluidas las ediciones sin comm
 
 Sólo puede haber un cambio abierto. Mientras tanto se puede explorar otra idea sin escribir archivos. Para una edición chica sin cambios de comportamiento, el desarrollador puede pedir el atajo directo a Codex. Se cierra con las pruebas en verde y el commit del desarrollador.
 
+### Nombres y orden de cierre
+
+Antes de abrir un cambio, consultá `node .sbl/status.mjs`. Si «Siguiente» indica `/openspec-propose 007-<nombre>`, un nombre posible es `007-add-login`. La rama se llama `007-add-login` y OpenSpec agrega la fecha al archivar, por ejemplo `2026-12-20-007-add-login`. Evitá nombres que empiecen con `AAAA-MM-DD-` porque OpenSpec conserva esa fecha. El aviso de numeración de un cambio abierto no altera su fase ni la comparación de la rama con la carpeta real.
+
+El estado calcula dos cosas a partir de los directorios de `openspec/changes/archive/` con formato `AAAA-MM-DD-<cambio>`.
+
+- **Próximo número.** Es el mayor prefijo numérico de todo el archivo más uno. Empieza en `001` si no hay ninguno. Se usan tres dígitos como mínimo y después de `999` sigue `1000`. Los nombres previos que ya siguen esa convención cuentan como numerados.
+- **Último cierre.** Se compara primero el día y, dentro del día, el número como entero. En la transición se asume que los cambios sin número se archivaron antes que los numerados del mismo día. Si persiste un empate, por ejemplo entre dos cambios históricos, el estado lista los candidatos con «orden desconocido».
+
+Con un solo cambio abierto, el número asignado al crearlo conserva el orden de cierre. El nombre viaja con la carpeta y se puede leer antes del commit y después de un clone. Un commit puede reunir varios cierres y las fechas de modificación cambian al hacer un checkout. Ninguna de esas fuentes permite reconstruir de forma fiable los empates históricos.
+
 ### Tareas y aprobaciones
 
 Cada aprobación ocupa una casilla distinta de las tareas. En el [ejemplo de pedidos](examples/add-quantity-validation/README.md), completar el formulario deja el segundo grupo a la espera de una prueba funcional y de «CP 2 aprobado». La siguiente sesión puede distinguir esa espera de una tarea pendiente.

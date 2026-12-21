@@ -21,6 +21,8 @@ Each scenario gets an automated test. You approve each checkpoint, choose which 
 
 Run `node .sbl/status.mjs` in your project to see where to resume. If the API tests pass but you haven't approved that checkpoint, the next session waits before starting the UI.
 
+When no change is open, the status suggests the next number. Use it in both the change and branch names, for example `007-add-login`. OpenSpec adds the date when archiving. [Keep existing archive names](DESIGN.md#nombres-y-orden-de-cierre) when upgrading.
+
 ## Quick start
 
 Requires Git, Bash, Node.js 22.20.0+, npm, Claude Code, and Codex CLI. Agent instructions and approval phrases are in Spanish.

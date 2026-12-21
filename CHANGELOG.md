@@ -4,6 +4,15 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.5.0 — 2026-12-21
+
+- Los cambios nuevos y sus ramas llevan el mismo número correlativo, por ejemplo `007-add-login`. La línea «Siguiente» de `node .sbl/status.mjs` propone el prefijo. Si el cambio abierto no tiene el número esperado, el estado avisa sin cambiar la fase.
+- «Último cerrado» compara la fecha y luego el número, incluso antes del commit. Si varios cierres históricos empatan, la consola y el inicio de sesión muestran los candidatos con «orden desconocido».
+
+**Al actualizar**, volvé a ejecutar el instalador y revisá los conflictos `.sbl-new`. Conservá los nombres de las carpetas archivadas para que las comparaciones entre tags sigan reconociendo los mismos cambios. Si hay un cambio abierto, terminalo con su nombre y rama actuales.
+
+El próximo cambio empieza en `001` si todos los anteriores carecen de número. Si ya hay prefijos como `007-`, se continúa desde el mayor más uno. Para cierres del mismo día, el estado considera que los numerados son posteriores a los que no tienen número. Revisá las herramientas propias que ordenen por nombre o exijan que el cambio empiece con una letra. Ver [nombres y orden de cierre](DESIGN.md#nombres-y-orden-de-cierre).
+
 ## 0.4.3 — 2026-12-18
 
 - El guard inspecciona los comandos de `concurrently` y `conc`, las tareas de `npm-run-all`, `run-p` y `run-s`, y el comando explícito de `nodemon --exec` o `-x`. Así detecta operaciones que antes pasaban sin aviso al agrupar varios scripts.

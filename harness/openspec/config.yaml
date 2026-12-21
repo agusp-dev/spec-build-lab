@@ -8,7 +8,7 @@ context: |
 rules:
   proposal:
     - 'Leé docs/PRODUCT.md y, si hay interfaz afectada, docs/UI.md. Si hace falta cambiar PRODUCT.md, planteá el conflicto y proponé el texto para aprobación.'
-    - 'Al crear el cambio, proponé la rama homónima con `git switch -c <cambio>`. Los cambios sin commitear pasan a esa rama.'
+    - 'Proponé la rama homónima con `git switch -c <cambio>`. Usá el nombre completo de la carpeta, incluido el número si lo tiene. Los cambios sin commitear pasan a esa rama.'
     - 'Escribí proposal.md y los escenarios de specs/. Cerrá proposal.md con "- [ ] ANÁLISIS — aprobado por el humano". Esperá la aprobación del análisis antes de escribir design.md y tasks.md.'
     - 'Antes de pedir aprobación, corré `npx --no openspec validate <cambio> --strict` y corregí los errores.'
   specs:

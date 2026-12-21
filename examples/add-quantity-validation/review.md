@@ -2,7 +2,7 @@
 
 **Veredicto:** sin problemas
 
-Base: 7db42ac89f4ff1a64df4cf0fed3370ea0bf591dd + cambios sin commitear. Pruebas: `npm test` (3 de 3) y `npx --no openspec validate add-quantity-validation --strict` (sin errores).
+Base: 7db42ac89f4ff1a64df4cf0fed3370ea0bf591dd + cambios sin commitear. Pruebas: `npm test` (3 de 3) y `npx --no openspec validate 001-add-quantity-validation --strict` (sin errores).
 
 ## Escenarios
 

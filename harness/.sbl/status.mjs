@@ -305,18 +305,40 @@ function listChanges(changesDir) {
     .sort();
 }
 
-// OpenSpec nombra las carpetas archivadas AAAA-MM-DD-<cambio>, así que el orden
-// por nombre es el de archivo. La fecha de modificación no sirve: el archivo
-// mueve la carpeta sin cambiarla y un clone o un checkout la reescriben.
-function lastArchived(changesDir) {
-  const dir = join(changesDir, 'archive');
-  if (!existsSync(dir)) return null;
-  const names = readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
-    .map((e) => e.name)
-    .sort()
-    .reverse();
-  return names[0] ?? null;
+const DATED = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
+
+function changeNumber(name) {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) return null;
+  // OpenSpec no agrega la fecha si el nombre ya empieza con AAAA-MM-DD-.
+  if (DATED.test(name)) return 0n;
+  const prefix = name.match(/^(\d{3}|[1-9]\d{3,})-/);
+  return prefix ? BigInt(prefix[1]) : 0n;
+}
+
+function archiveInfo(changesDir) {
+  let highest = 0n;
+  let lastDay = '';
+  let lastNumber = 0n;
+  const last = [];
+  for (const folder of listChanges(join(changesDir, 'archive'))) {
+    const match = folder.match(DATED);
+    if (!match) continue;
+    const [, day, name] = match;
+    const date = new Date(day);
+    if (Number.isNaN(date.getTime()) || !date.toISOString().startsWith(day)) continue;
+    const number = changeNumber(name);
+    if (number === null) continue;
+    if (number > highest) highest = number;
+
+    // El día manda. A igualdad de fecha, los históricos sin número (0)
+    // preceden a los numerados. Conservamos los empates sin inferir un orden.
+    if (day < lastDay || (day === lastDay && number < lastNumber)) continue;
+    if (day !== lastDay || number !== lastNumber) last.length = 0;
+    last.push(folder);
+    lastDay = day;
+    lastNumber = number;
+  }
+  return { last, next: highest + 1n };
 }
 
 function gitInfo(cwd) {
@@ -349,11 +371,13 @@ export function report(projectRoot) {
   }
 
   const active = listChanges(changesDir);
+  const { last, next } = archiveInfo(changesDir);
+  const expected = `${String(next).padStart(3, '0')}-<nombre>`;
   if (!active.length) {
-    const last = lastArchived(changesDir);
     lines.push('No hay ningún cambio abierto.');
-    if (last) lines.push(`Último cerrado: ${last}.`);
-    lines.push('Siguiente: explorá la próxima idea con Claude Code y, cuando esté clara, /openspec-propose.');
+    if (last.length === 1) lines.push(`Último cerrado: ${last[0]}.`);
+    if (last.length > 1) lines.push(`Últimos cierres (orden desconocido): ${last.join(', ')}.`);
+    lines.push(`Siguiente: explorá la próxima idea con Claude Code y, cuando esté clara, /openspec-propose ${expected}.`);
   }
 
   for (const name of active) {
@@ -362,6 +386,9 @@ export function report(projectRoot) {
     lines.push(`Fase: ${s.phase}. ${s.detail}`);
     if (s.progress) lines.push(s.progress);
     lines.push(`Siguiente: ${s.next}`);
+    if (changeNumber(name) !== next) {
+      lines.push(`Ojo: ${name} no sigue la numeración esperada (${expected}). Si ya estaba abierto al actualizar, conservá su nombre y su rama.`);
+    }
     for (const note of s.notes) lines.push(`Ojo: ${note}`);
     if (active.length > 1) lines.push('');
   }
