@@ -4,6 +4,14 @@ Novedades de cada versión de spec-build-lab, de la más nueva a la más vieja. 
 
 Cada versión puede tener una sección **Al actualizar** con lo que hay que hacer en los proyectos después de correr el instalador.
 
+## 0.5.1 — 2026-12-28
+
+- Al recibir «CP N aprobado», el agente tilda la casilla y empieza el grupo siguiente en el mismo turno. Si quedan tareas sin tildar, frena antes de registrar la aprobación. Al terminar cada grupo sigue esperando tu aprobación.
+- Al empezar a implementar en cada sesión, el agente lee completa la guía de `openspec instructions apply`. Si la recortaba, podía perder reglas de la fase.
+- Las pruebas funcionales que necesitan salir del sandbox se reúnen en un solo script temporal, con un permiso por corrida. Así se evita aprobar cada entrada de una consola interactiva.
+
+**Al actualizar**, volvé a ejecutar el instalador cuando no haya un cambio abierto y revisá los conflictos `.sbl-new` si aparecen. Indicá en `## Project` lo propio de tus pruebas funcionales, por ejemplo el navegador y las direcciones permitidas. Si guardaste reglas permanentes para scripts temporales en `~/.codex/rules/default.rules`, borralas.
+
 ## 0.5.0 — 2026-12-21
 
 - Los cambios nuevos y sus ramas llevan el mismo número correlativo, por ejemplo `007-add-login`. La línea «Siguiente» de `node .sbl/status.mjs` propone el prefijo. Si el cambio abierto no tiene el número esperado, el estado avisa sin cambiar la fase.

@@ -13,6 +13,7 @@
 - Antes de crear un cambio, corré `node .sbl/status.mjs`. Usá el prefijo de «Siguiente» y un nombre en inglés en kebab-case, sin fecha (por ejemplo, `007-add-login`). Pasá el nombre completo a OpenSpec y proponé la rama idéntica. Si el cambio ya estaba abierto al actualizar, conservá su nombre y su rama.
 - Si el humano lo pide, un cambio chico sin cambio de comportamiento va directo a Codex, sin abrir un cambio de OpenSpec.
 - Usá `npx --no openspec …` incluso si una skill indica `openspec` a secas.
+- Al empezar a implementar en cada sesión, leé completa la salida de `npx --no openspec instructions apply --change <cambio>`, sin recortarla.
 
 ### Aprobaciones
 Frená en cada casilla de aprobación aunque una skill indique continuar. Tildala sólo al recibir la frase del humano.
@@ -24,6 +25,14 @@ Frená en cada casilla de aprobación aunque una skill indique continuar. Tildal
 | "CP N aprobado" | `CHECKPOINT N` del grupo |
 | "correcciones aprobadas" | `CHECKPOINT C` del grupo Correcciones |
 | "revisión aprobada" | `REVISIÓN`, en `review.md` |
+
+Al recibir "CP N aprobado":
+1. Si quedan tareas sin tildar en ese grupo, frená y resolvelas con el humano antes de seguir.
+2. Tildá la casilla `CHECKPOINT N`.
+3. Si hay otro grupo de tareas, empezá a implementarlo en el mismo turno, sin esperar otro pedido, aunque el pedido inicial nombrara uno solo. Si necesita una tarea, una autorización o una respuesta del humano, pedila en ese turno.
+4. Al terminar ese grupo, frená sin tildar su casilla y esperá la aprobación.
+
+No empieces el grupo siguiente si el humano pide parar. Si no quedan grupos, frená: sigue la revisión en una sesión nueva de Claude Code.
 
 Un pedido concreto de cambio reabre sólo lo afectado. Una pregunta o un comentario no son una aprobación.
 
@@ -38,6 +47,7 @@ Un pedido concreto de cambio reabre sólo lo afectado. Una pregunta o un comenta
 - Usá los comandos de prueba de `## Project`. Si faltan, usá `npm test` sólo en proyectos npm con un script `test` que ejecute pruebas. En otro caso, pedí el comando.
 - La excepción para cargar `.env.test` o `.env.test.local` sólo aplica a cargadores reconocidos en scripts `test` o `test:*` de `package.json`. Un comando directo en `## Project` sigue sujeto al control de `.env`, igual que `dotenv -c test`.
 - Antes de probar, verificá según `## Project` que los servicios sean locales y los datos de prueba estén aislados. Si falta información, preguntá una vez y reutilizá la respuesta mientras el entorno y el comando sigan iguales. El nombre `.env.test` por sí solo no acredita aislamiento.
+- Si una prueba funcional necesita salir del sandbox, reuní los pasos en un solo script temporal y pedí un permiso por corrida. Indicá qué hace y contra qué ambiente. No incluyas operaciones reservadas al humano o bloqueadas por el guard. No uses una consola interactiva fuera del sandbox ni propongas una regla permanente para ese script.
 - Si una prueba obligatoria falla, queda pendiente o está bloqueada, informalo y frená antes de pedir aprobación.
 
 ### Límites
